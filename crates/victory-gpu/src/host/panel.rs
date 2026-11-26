@@ -26,7 +26,7 @@ const GLYPH: (u32, u32) = (5, 7);
 
 /// Logical canvas dimensions (1x at <=1600p, 2x at 4K).
 const BASE_W: u32 = 540;
-const BASE_H: u32 = 334;
+const BASE_H: u32 = 356;
 
 /// How many recent frames the live frame-time graph keeps.
 const HISTORY: usize = 172;
@@ -491,6 +491,11 @@ struct Snapshot {
     sys_ram_total_gb: f64,
     sys_commit_gb: f64,
     history_ms: Vec<f32>,
+    /// Host pipelines queued and not made yet.
+    building: u64,
+    /// Shaders translated since the last snapshot, and since the start.
+    shaders_new: u64,
+    shaders_total: u64,
 }
 
 fn fps_color(fps: f64) -> [u8; 3] {
@@ -643,8 +648,22 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     );
     c.text_sep(val_x, 308, 2, WHITE, &trunc(&ram_line, max_chars));
 
+    // SHADERS: whether the game is still building shaders (the stutters and
+    // black draws of a cold cache), and how many.
+    c.text(14, 330, 2, LABEL, "SHADERS");
+    if s.building > 0 || s.shaders_new > 0 {
+        let line = format!("BUILDING {} | NEW {} | {} DONE", s.building, s.shaders_new, s.shaders_total);
+        c.text_sep(val_x, 330, 2, BUILDING, &trunc(&line, max_chars));
+    } else {
+        let line = format!("READY | {} DONE", s.shaders_total);
+        c.text_sep(val_x, 330, 2, MUTED, &trunc(&line, max_chars));
+    }
+
     c
 }
+
+/// The colour of the SHADERS line while shaders are being built.
+const BUILDING: [u8; 3] = [255, 196, 64];
 
 /// The buffers of a box that size and format.
 struct Buffers {
@@ -719,6 +738,8 @@ pub(super) struct Panel {
     changed: bool,
     buffers: Option<Buffers>,
     failed: bool,
+    /// [`crate::pipeline::TRANSLATED`] at the last snapshot.
+    translated: u64,
 }
 
 impl Panel {
@@ -738,6 +759,7 @@ impl Panel {
             changed: false,
             buffers: None,
             failed: false,
+            translated: 0,
         }
     }
 
@@ -808,7 +830,13 @@ impl Panel {
         let (sys_used, sys_total, sys_commit, _) = system_memory();
         let (gpu_name, _) = gpu_info(host);
 
+        let translated = crate::pipeline::TRANSLATED.load(Ordering::Relaxed);
+        let shaders_new = translated.saturating_sub(self.translated);
+        self.translated = translated;
         self.snap = Some(Snapshot {
+            building: crate::pipeline::making(),
+            shaders_new,
+            shaders_total: translated,
             fps,
             frame_ms: ms,
             gpu_ms,
@@ -951,6 +979,9 @@ mod tests {
     #[test]
     fn a_box_is_painted() {
         let snap = Snapshot {
+            building: 12,
+            shaders_new: 40,
+            shaders_total: 2838,
             fps: 32.0,
             frame_ms: 31.2,
             gpu_ms: 28.7,
