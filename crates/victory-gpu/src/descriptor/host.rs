@@ -1580,6 +1580,23 @@ pub(crate) fn probe_view_limit() {
             RAW_TWINS
         } else if fits(UNCAPPED_VIEWS) {
             UNCAPPED_VIEWS
+        } else if fits(PORTABLE_VIEWS + 1) {
+            // A tier 3 host (NVIDIA) that takes more than the portable
+            // 1,000,000 but not 2^21: the largest it takes, found by halving
+            // (about 20 tries), in steps of 4,096. Every slot more is a slot
+            // of the title's that is not read as null (black textures: the
+            // title writes views up to the capped heap's last title slot).
+            let (mut ok, mut bad) = (PORTABLE_VIEWS + 1, UNCAPPED_VIEWS);
+            while bad - ok > 4096 {
+                let mid = ok + (bad - ok) / 2;
+                if fits(mid) {
+                    ok = mid;
+                } else {
+                    bad = mid;
+                }
+            }
+            tracing::info!(largest = ok, "host takes view heaps past 1,000,000 views");
+            ok
         } else {
             PORTABLE_VIEWS
         };
@@ -1620,7 +1637,13 @@ fn dynamic_slots(count: u32, null: u32) -> u32 {
             .unwrap_or(DYNAMIC << 2)
     });
     if null < PORTABLE_VIEWS {
-        return DYNAMIC;
+        // On a capped host the dynamic slots come out of the title's:
+        // `VICTORY_CAPPED_DYNAMIC_SLOTS` (at least 2^15) trades them back.
+        static CAPPED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        let capped = *CAPPED.get_or_init(|| {
+            std::env::var("VICTORY_CAPPED_DYNAMIC_SLOTS").ok().and_then(|v| v.trim().parse::<u32>().ok()).map(|n| n.max(1 << 15))
+        });
+        return capped.unwrap_or(DYNAMIC);
     }
     null.saturating_sub(count).min(most).max(DYNAMIC)
 }
