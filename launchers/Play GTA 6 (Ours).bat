@@ -29,6 +29,13 @@ cd /d "%REPO%"
 echo Building (first time 10-20 minutes, then a few). Errors go to %BLOG%
 cargo build --locked --release -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & type "%BLOG%" | more & pause & exit /b 1)
 echo BUILD OK>> "%BLOG%"
+rem Paths in a victory.toml beside the build too, so the warm cache and your save are used even if
+rem the settings below do not reach the game.
+> victory.toml echo [paths]
+>> victory.toml echo game_dir = '%GAME%'
+>> victory.toml echo cache_dir = 'D:\Games\GTA6\belobug-cache'
+>> victory.toml echo data_dir = 'D:\Games\GTA6\belobug-data'
+>> victory.toml echo test_titles = []
 rem Same shader/pipeline cache and saves as the Belobug build (warm cache = no compile stalls, keeps your save).
 set "VICTORY_CACHE_DIR=D:\Games\GTA6\belobug-cache"
 set "VICTORY_DATA_DIR=D:\Games\GTA6\belobug-data"
@@ -77,7 +84,10 @@ set "VICTORY_KEEP_SNAPSHOTS_MB=64"
 rem Performance overlay: FPS, frame-time graph, GPU/VRAM/RAM and CPU cores. F3 shows/hides it.
 set "VICTORY_PANEL=1"
 rem Release build: none of the diagnostics counters and per-second reports that cost CPU on every draw.
+echo Building the pipelines recorded by earlier sessions before the game starts (faster loading, fewer stutters)...
+target\release\victory.exe warm --used >> "%BLOG%" 2>&1
+target\release\victory.exe config > "%LOG%" 2>&1
 echo Starting GTA 6 (fast build)... log: %LOG%
-target\release\victory.exe run "%GAME%\game_scarlett_master.exe" --execute --console series-s > "%LOG%" 2>&1
+target\release\victory.exe run "%GAME%\game_scarlett_master.exe" --execute --console series-s >> "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul
