@@ -3980,6 +3980,10 @@ mod tests {
         assert!(before.iter().all(|&(_, w)| w < none), "{before:?}");
         // SAFETY: committed pages of ours.
         unsafe { ((p + PAGE + 8) as *mut u8).write(1) };
+        // Reading the new bytes also leaves the pending write for the journal.
+        let mut sample = [0; 256];
+        assert!(crate::host::read_into((p + PAGE) as *const u8, &mut sample));
+        assert_eq!(sample[8], 1);
         let (now, after) = writes(start, end, false).expect("watched");
         let new = |w: Vec<(usize, u64)>| w.into_iter().filter(|w| w.1 > none).collect::<Vec<_>>();
         assert_eq!(new(after), [(p / PAGE + 1, now)]);

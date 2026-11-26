@@ -8794,8 +8794,9 @@ impl Batch {
 /// them (tiled memory, page mappings), which read as zeros here; a title
 /// destination (`title_dst`) that is not all mapped is left alone.
 ///
-/// The source is read through the kernel (`ReadProcessMemory`), which
-/// reports an unmapped page instead of faulting. Asking `VirtualQuery` first
+/// Into host memory the first read can copy in place. A source fault retries
+/// the whole range through the kernel before the usual sparse recovery.
+/// Title destinations always use the kernel. Asking `VirtualQuery` first
 /// cost about 2 ms per copy in the title's big pools (it walks the page
 /// tables to the region's end), which made copies run at 100-200 MB/s.
 pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: bool) {
@@ -8833,8 +8834,13 @@ pub(crate) fn copy_mapped(dst: *mut u8, src: *const u8, len: usize, title_dst: b
     let moved = std::time::Instant::now();
     let since = crate::watch::changes();
     // (A title destination that is away only while the runtime changes a
-    // mapping beside it is written when that is done.)
-    let whole = read(src, dst, len) || title_dst && crate::watch::again_after_change(since, || read(src, dst, len));
+    // mapping beside it is written when that is done. Host destinations take
+    // the plain in-process copy first: Kelvaroq 0044.)
+    let whole = if title_dst {
+        read(src, dst, len) || crate::watch::again_after_change(since, || read(src, dst, len))
+    } else {
+        read_host(src, dst, len)
+    };
     #[cfg(feature = "diagnostics")]
     crate::copystat::add(crate::copystat::C::MoveUs, moved.elapsed().as_micros() as u64);
     if whole {
@@ -8928,9 +8934,16 @@ fn zero(to: *mut u8, n: usize) {
 }
 
 /// Reads title memory at `src` into `dst`; false if a page of it is not
-/// readable.
+/// readable. As with a partial kernel read, use the bytes only on success.
 pub(crate) fn read_into(src: *const u8, dst: &mut [u8]) -> bool {
-    read(src, dst.as_mut_ptr(), dst.len())
+    read_host(src, dst.as_mut_ptr(), dst.len())
+}
+
+/// Only host destinations come here. A title destination can alias its
+/// source, disappear, or need its write guards opened before the copy.
+fn read_host(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    // SAFETY: the caller owns the writable host destination for this read.
+    (unsafe { crate::plaincopy::copy(src, dst, len) }) || read(src, dst, len)
 }
 
 /// Reads what is there of the `dst.len()` bytes of title memory at `src`,
