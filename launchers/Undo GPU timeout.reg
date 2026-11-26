@@ -1,0 +1,6 @@
+Windows Registry Editor Version 5.00
+
+; Puts the GPU timeout back to the Windows default. Needs a restart.
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers]
+"TdrDelay"=-
+"TdrDdiDelay"=-

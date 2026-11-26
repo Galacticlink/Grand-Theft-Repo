@@ -1,0 +1,8 @@
+Windows Registry Editor Version 5.00
+
+; Gives the GPU 60 seconds (instead of 2) before Windows decides it hung and resets it.
+; Heavy GTA 6 frames on the compatibility layer can exceed 2 s and crash with "device removed".
+; Needs a restart. To undo, run "Undo GPU timeout.reg".
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers]
+"TdrDelay"=dword:0000003c
+"TdrDdiDelay"=dword:0000003c
