@@ -1178,6 +1178,12 @@ pub(super) fn with_first_half_pairs<R>(translate: impl FnOnce() -> R) -> R {
     result
 }
 
+/// `VICTORY_WAVE64_AS_32=1`: see its use in the wave-size choice.
+fn wave64_as_32() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_WAVE64_AS_32").is_some_and(|v| v == "1"))
+}
+
 pub(super) fn host_max_wave() -> u32 {
     #[cfg(test)]
     if let Some(lanes) = TEST_HOST_WAVE.get() {
@@ -1536,6 +1542,12 @@ impl<'a> Lower<'a> {
                     why.sort_unstable();
                     eprintln!("WAVE64-WHY group={group} lds={} [{}]", s.lds_dwords > 0, why.join(", "));
                 }
+            }
+            // `VICTORY_WAVE64_AS_32=1`: a program that still needs 64-lane waves on a 32-lane host
+            // (refused there, so its dispatches are dropped every frame) runs in waves of 32 anyway.
+            // What crosses the halves reads its own half: a guess at the right picture over none.
+            if wave == 64 && host_max_wave() == 32 && wave64_as_32() {
+                wave = 32;
             }
             if wave == 32 && x.native.wave64 {
                 // console threads go to host waves in the order the waves take them (`wave_base`)
