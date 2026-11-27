@@ -1,0 +1,43 @@
+@echo off
+title GTA 6 - Julio's build, QUALITY mode (fewer flashes/jumps, lower fps)
+setlocal
+set "REPO=D:\Games\VIctory-megafork"
+set "GAME=D:\Games\GTA6\Julios GTA6 Dump from Xbox"
+set "LOG=D:\Games\GTA6\game_log.txt"
+set "BLOG=D:\Games\GTA6\build_log.txt"
+taskkill /f /im victory.exe >nul 2>&1
+taskkill /f /im victory_sm.exe >nul 2>&1
+set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+if not exist "%REPO%" mkdir "%REPO%"
+where git >nul 2>&1 && (
+  echo Getting the newest version from GitHub ^(Galacticlink/gta6-victor^)...
+  pushd "%REPO%"
+  if not exist ".git" (
+    git init -q -b megafork
+    git remote add origin https://github.com/Galacticlink/gta6-victor.git
+  )
+  git fetch -q origin megafork && git reset -q --hard origin/megafork && echo Up to date: & git log -1 --format="  %%h %%s"
+  copy /y "launchers\*.bat" "D:\Games\GTA6\" >nul
+  popd
+) || (
+  echo Git not found: unpacking megafork-src.zip instead...
+  tar -xf "D:\Games\GTA6\megafork-src.zip" -C "D:\Games" || (echo UNPACK FAILED & pause & exit /b 1)
+)
+cd /d "%REPO%"
+> victory.toml echo [paths]
+>> victory.toml echo game_dir = '%GAME%'
+>> victory.toml echo cache_dir = 'D:\Games\GTA6\megafork-cache'
+>> victory.toml echo data_dir = 'D:\Games\GTA6\belobug-data'
+>> victory.toml echo test_titles = []
+echo Building (a few minutes after an update). Log: %BLOG%
+cargo build --locked --profile diag -p victory --features diagnostics > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+echo BUILD OK>> "%BLOG%"
+rem 720p instead of the fork's 540p: the 4080 sat about 60%% idle at 540p, and half scale made the game's own
+rem upscaler ghost (double images, crawling pixels around heads when moving).
+rem Quality: the relay hands results back only when they are done and no steps are done ahead on the card
+rem (the fork measured about 7 fps less): against dark flashes, stretched/jumping bodies and broken shadows.
+echo Starting QUALITY mode (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
+echo Close the game with the window's X so the pipelines it built are saved.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 -Quality > "%LOG%" 2>&1
+echo Game exited with code %ERRORLEVEL%.
+timeout /t 5 >nul

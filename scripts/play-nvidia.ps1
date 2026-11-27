@@ -64,6 +64,9 @@ $settings = @{
     VICTORY_CARD_BUFFERS_MIN_MB = '1'; VICTORY_CARD_BUFFERS_MB = '1536'
     # Series S presents the interface as a second plane: laid over the game (compose.rs), else black before gameplay.
     VICTORY_COMPOSE = '1'
+    # Julio's RTX 4080 (16 GB): textures popping in late. 637 slots were due with the oldest 441 frames behind at the
+    # default per-frame upload budget: twice the bytes a frame (the 4080 is about half idle at 720p).
+    VICTORY_TEXTURE_STAGE_MB = '384'
 }
 # Ray tracing mostly off. The structure builder cannot run on NVIDIA (its 64-lane programs are refused; upstream
 # Marvisak/VIctory pull request 2311), so every ray misses, and the passes that turn misses into light made rooms go
