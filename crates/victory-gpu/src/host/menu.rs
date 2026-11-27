@@ -1,19 +1,21 @@
-//! LOCAL (11/26): the F1 settings menu. F1 shows and hides it while our
-//! window has the focus; Up/Down pick a setting, Left/Right change it, Enter
-//! runs the line picked (save, save and restart, reset, close), Esc closes.
-//! While it is shown the title sees no keyboard (`crate::SETTINGS_MENU_OPEN`,
-//! read by the input module); a pad still works.
+//! LOCAL (11/26): the F1 settings menu, drawn (11/27, Julio) like a GTA V mod
+//! menu: a banner, the submenu's name and the line's number, the lines with
+//! the picked one lit, and a footer. F1 shows and hides it while our window
+//! has the focus; Up/Down pick, Enter opens a submenu or changes a setting,
+//! Left/Right change a setting, Backspace (or Esc) goes back, Esc on the main
+//! page closes. While it is shown the title sees no keyboard
+//! (`crate::SETTINGS_MENU_OPEN`, read by the input module); a pad still works.
 //!
 //! Most settings are read once at start, so a change is saved to the file
-//! `VICTORY_MENU_FILE` names (play.ps1 sets it to the play folder's
-//! settings.txt and applies it at every start) and takes effect at the next
-//! start; "SAVE AND RESTART" starts play.ps1 again (`VICTORY_MENU_PLAY`,
-//! with `VICTORY_MENU_ARGS`) and ends this run. Lines marked LIVE change at
-//! once.
+//! `VICTORY_MENU_FILE` names (play-nvidia.ps1 applies it at every start) and
+//! takes effect at the next start; "SAVE AND RESTART" starts the launcher again
+//! (`VICTORY_MENU_PLAY`, with `VICTORY_MENU_ARGS`) and ends this run. Lines
+//! marked LIVE change at once.
 //!
-//! Drawn as the stats panel is (`super::panel`): white text on a black box,
-//! copied onto the swap chain's buffer, in the middle of the picture.
+//! Drawn on the CPU into an upload buffer, copied onto the swap chain's buffer
+//! at the picture's top left.
 
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -21,75 +23,84 @@ use std::time::Duration;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_F1, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
+    GetAsyncKeyState, VK_BACK, VK_DOWN, VK_ESCAPE, VK_F1, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use super::panel::{colours, glyph};
+use super::panel::glyph;
 use super::{Host, HostList, transition};
 
-const GLYPH: (u32, u32) = (5, 7);
-const CELL: (u32, u32) = (6, 9);
-const COLUMNS: u32 = 60;
-/// Lines of the box: a title, a help line, a blank, the settings shown, a
-/// blank and a note.
-const ROWS: usize = 20;
-const LINES: u32 = ROWS as u32 + 5;
-const RIM: u32 = 4;
+/// The panel in its own pixels (times the scale on the screen).
+const W: u32 = 300;
+const HEADER: u32 = 46;
+const ROW: u32 = 13;
+/// Lines shown at once (more scroll).
+const VISIBLE: usize = 14;
+const H: u32 = HEADER + ROW + VISIBLE as u32 * ROW + 2 * ROW;
+const COLUMNS: usize = ((W - 12) / 6) as usize;
 const UPLOADS: usize = 4;
 
 /// A setting: the variable, its name in the menu, the values it takes
-/// (`""`: not set, the build's own default), and whether a change applies at once.
+/// (`""`: not set, the build's own default), whether a change applies at once,
+/// and the submenu it is in ([`PAGES`]).
 struct Item {
     var: &'static str,
     label: &'static str,
     values: &'static [(&'static str, &'static str)],
     live: bool,
+    page: u8,
 }
 
 const OFF_ON: &[(&str, &str)] = &[("0", "OFF"), ("1", "ON")];
 const UNSET_ON: &[(&str, &str)] = &[("", "OFF"), ("1", "ON")];
 
+/// The submenus of the main page, by `Item::page`.
+const PAGES: [&str; 6] = ["GRAPHICS AND DLSS", "FRAME RATE", "LIGHTING", "TEXTURES", "SYSTEM", "ENGINE (ADVANCED)"];
+
 #[rustfmt::skip]
 const ITEMS: &[Item] = &[
-    Item { var: "VICTORY_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME FSR4 (SLOW)")], live: false },
-    Item { var: "VICTORY_FRAME_GEN", label: "FRAME GEN (NOT WITH RAY TR.)", values: &[("", "OFF"), ("2", "2X"), ("3", "3X"), ("4", "4X"), ("5", "5X"), ("6", "6X (MOST)")], live: false },
-    Item { var: "VICTORY_FPS_CAP", label: "FRAME RATE CAP", values: &[("", "GAME (30)"), ("60", "60"), ("120", "120"), ("0", "NONE")], live: true },
-    Item { var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (REAL LIGHTING)", values: &[("", "OFF"), ("1", "ON")], live: false },
-    Item { var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT (K)"), ("K", "K TRANSFORMER"), ("J", "J TRANSFORMER"), ("M", "M TRANSFORMER"), ("L", "L TRANSFORMER")], live: false },
-    Item { var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("0", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
-    Item { var: "VICTORY_MENU_SMOOTH_MOTION", label: "SMOOTH MOTION", values: &[("1", "ON"), ("0", "OFF")], live: false },
-    Item { var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-s", "SERIES S"), ("series-x", "SERIES X")], live: false },
-    Item { var: "VICTORY_ADAPTER", label: "GRAPHICS CARD", values: &[("", "WINDOWS DEFAULT"), ("#0", "CARD 0"), ("#1", "CARD 1"), ("#2", "CARD 2")], live: false },
-    Item { var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: UNSET_ON, live: true },
-    Item { var: "VICTORY_RELAY", label: "RELAY (SPEED, TRIANGLES)", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
-    Item { var: "VICTORY_RELAY_COPY", label: "RELAY COPY QUEUE", values: OFF_ON, live: false },
-    Item { var: "VICTORY_FETCH_CHECK", label: "FETCH CHECK", values: OFF_ON, live: false },
-    Item { var: "VICTORY_WIDE_BACK", label: "WIDE COPY BACK", values: OFF_ON, live: false },
-    Item { var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
-    Item { var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: OFF_ON, live: false },
-    Item { var: "VICTORY_HEAP_RECHECK_EVERY", label: "TEXTURE RECHECK (OIL TEST)", values: &[("", "OFF"), ("60", "EVERY 60 FRAMES"), ("15", "EVERY 15 FRAMES")], live: false },
-    Item { var: "VICTORY_NULL_SAMPLER_LINEAR", label: "LINEAR STAND-IN SAMPLER", values: UNSET_ON, live: false },
-    Item { var: "VICTORY_AMBIENT", label: "AMBIENT STAND-IN", values: OFF_ON, live: false },
-    Item { var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.5", "1.5"), ("1", "1"), ("2", "2"), ("", "NONE")], live: false },
-    Item { var: "VICTORY_NAN_SCRUB", label: "NAN SCRUB (SHADERS REBUILD)", values: OFF_ON, live: false },
-    Item { var: "VICTORY_THIN", label: "THIN", values: OFF_ON, live: false },
-    Item { var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("4", "4"), ("16", "16"), ("1", "1")], live: false },
-    Item { var: "VICTORY_JOIN_COPIES", label: "JOIN COPIES", values: OFF_ON, live: false },
-    Item { var: "VICTORY_UPLOAD_AHEAD", label: "UPLOAD AHEAD", values: OFF_ON, live: false },
-    Item { var: "VICTORY_INDIRECT_WINDOW", label: "INDIRECT WINDOW", values: OFF_ON, live: false },
-    Item { var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
-    Item { var: "VICTORY_CARD_REHASH_RUNS", label: "CARD REHASH RUNS", values: OFF_ON, live: false },
-    Item { var: "VICTORY_MAP_THREADS", label: "MAP THREADS", values: OFF_ON, live: false },
-    Item { var: "VICTORY_TITLE_PRIORITIES", label: "TITLE THREAD PRIORITIES", values: OFF_ON, live: false },
-    Item { var: "VICTORY_CARD_AWAKE", label: "KEEP CARD AWAKE", values: OFF_ON, live: false },
-    Item { var: "VICTORY_SHOW_AFTER", label: "SHOW AFTER", values: OFF_ON, live: false },
-    Item { var: "VICTORY_PIPELINE_WAIT_MS", label: "SHADER WAIT MS", values: &[("10000", "10000"), ("30000", "30000"), ("1000", "1000"), ("0", "0 SKIP")], live: false },
-    Item { var: "VICTORY_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("524288", "524288"), ("262144", "262144"), ("1000000", "1000000")], live: false },
-    Item { var: "VICTORY_CARD_BUFFERS_MB", label: "CARD BUFFERS MB", values: &[("1536", "1536"), ("1024", "1024"), ("2048", "2048"), ("512", "512"), ("0", "0 OFF")], live: false },
-    Item { var: "VICTORY_RENDER_SCALE", label: "RENDER SCALE", values: &[("", "GAME (720P)"), ("0.5", "0.5 (540P)"), ("0.75", "0.75")], live: false },
-    Item { var: "VICTORY_OWN_UPSCALER", label: "OWN UPSCALER", values: UNSET_ON, live: false },
-    Item { var: "VICTORY_D3D12_DRED", label: "CRASH BREADCRUMBS", values: &[("light", "LIGHT"), ("", "OFF")], live: false },
+    Item { page: 0, var: "VICTORY_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME FSR4 (SLOW)")], live: false },
+    Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT (K)"), ("K", "K TRANSFORMER"), ("J", "J TRANSFORMER"), ("M", "M TRANSFORMER"), ("L", "L TRANSFORMER")], live: false },
+    Item { page: 0, var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("0", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
+    Item { page: 0, var: "VICTORY_RENDER_SCALE", label: "RENDER SCALE", values: &[("", "GAME (720P)"), ("0.5", "0.5 (540P)"), ("0.75", "0.75")], live: false },
+    Item { page: 0, var: "VICTORY_OWN_UPSCALER", label: "GAME OWN UPSCALER", values: UNSET_ON, live: false },
+    Item { page: 1, var: "VICTORY_FRAME_GEN", label: "FRAME GENERATION", values: &[("", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
+    Item { page: 1, var: "VICTORY_FPS_CAP", label: "FRAME RATE CAP", values: &[("", "GAME (30)"), ("60", "60"), ("120", "120"), ("0", "NONE")], live: true },
+    Item { page: 1, var: "VICTORY_MENU_SMOOTH_MOTION", label: "SMOOTH MOTION", values: &[("1", "ON"), ("0", "OFF")], live: false },
+    Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: UNSET_ON, live: true },
+    Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING", values: &[("", "OFF"), ("1", "ON (SLOW, NO FG)")], live: false },
+    Item { page: 2, var: "VICTORY_RT_MISS", label: "RAYS MISS (FAST)", values: &[("1", "ON"), ("", "OFF")], live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT", label: "AMBIENT STAND-IN", values: OFF_ON, live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
+    Item { page: 2, var: "VICTORY_NAN_SCRUB", label: "BLACK BLOB FIX", values: OFF_ON, live: false },
+    Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: OFF_ON, live: false },
+    Item { page: 3, var: "VICTORY_HEAP_RECHECK_EVERY", label: "TEXTURE RECHECK", values: &[("300", "EVERY 300 FRAMES"), ("60", "EVERY 60 FRAMES"), ("15", "EVERY 15 FRAMES"), ("", "OFF")], live: false },
+    Item { page: 3, var: "VICTORY_TEXTURE_STAGE_MB", label: "TEXTURE MB A FRAME", values: &[("384", "384"), ("768", "768"), ("", "GAME DEFAULT")], live: false },
+    Item { page: 3, var: "VICTORY_SHOW_AFTER", label: "SHOW AFTER UPLOAD", values: OFF_ON, live: false },
+    Item { page: 3, var: "VICTORY_NULL_SAMPLER_LINEAR", label: "LINEAR STAND-IN SAMPLER", values: UNSET_ON, live: false },
+    Item { page: 4, var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-s", "SERIES S"), ("series-x", "SERIES X (NO DLSS)")], live: false },
+    Item { page: 4, var: "VICTORY_ADAPTER", label: "GRAPHICS CARD", values: &[("", "WINDOWS DEFAULT"), ("#0", "CARD 0"), ("#1", "CARD 1"), ("#2", "CARD 2")], live: false },
+    Item { page: 4, var: "VICTORY_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("196608", "196608 (FACES)"), ("131072", "131072"), ("262144", "262144"), ("524288", "524288")], live: false },
+    Item { page: 4, var: "VICTORY_D3D12_DRED", label: "CRASH BREADCRUMBS", values: &[("light", "LIGHT"), ("", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_RELAY", label: "RELAY", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
+    Item { page: 5, var: "VICTORY_RELAY_COPY", label: "RELAY COPY QUEUE", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_FETCH_CHECK", label: "FETCH CHECK", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_WIDE_BACK", label: "WIDE COPY BACK", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
+    Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "32-BIT HEAP IN PLACE", values: &[("1", "ON"), ("", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_ASYNC_SUBMIT", label: "ASYNC SUBMIT", values: UNSET_ON, live: false },
+    Item { page: 5, var: "VICTORY_THIN", label: "THIN", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("4", "4"), ("16", "16"), ("1", "1")], live: false },
+    Item { page: 5, var: "VICTORY_JOIN_COPIES", label: "JOIN COPIES", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_UPLOAD_AHEAD", label: "UPLOAD AHEAD", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_INDIRECT_WINDOW", label: "INDIRECT WINDOW", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
+    Item { page: 5, var: "VICTORY_CARD_REHASH_RUNS", label: "CARD REHASH RUNS", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_MAP_THREADS", label: "MAP THREADS", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_TITLE_PRIORITIES", label: "TITLE THREAD PRIORITIES", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_CARD_AWAKE", label: "KEEP CARD AWAKE", values: OFF_ON, live: false },
+    Item { page: 5, var: "VICTORY_PIPELINE_WAIT_MS", label: "SHADER WAIT MS", values: &[("10000", "10000"), ("30000", "30000"), ("1000", "1000"), ("0", "0 SKIP")], live: false },
+    Item { page: 5, var: "VICTORY_CARD_BUFFERS_MB", label: "CARD BUFFERS MB", values: &[("1536", "1536"), ("1024", "1024"), ("2048", "2048"), ("512", "512"), ("0", "0 OFF")], live: false },
 ];
 
 /// The lines after the settings.
@@ -116,7 +127,7 @@ fn keys() -> &'static Mutex<Vec<u16>> {
     static KEYS: OnceLock<Mutex<Vec<u16>>> = OnceLock::new();
     KEYS.get_or_init(|| {
         let _ = std::thread::Builder::new().name("settings menu keys".into()).spawn(|| {
-            const WATCHED: [u16; 7] = [VK_F1, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE];
+            const WATCHED: [u16; 8] = [VK_F1, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_BACK];
             let mut was = [false; WATCHED.len()];
             loop {
                 std::thread::sleep(Duration::from_millis(10));
@@ -138,42 +149,123 @@ fn keys() -> &'static Mutex<Vec<u16>> {
     })
 }
 
-/// The box's size in pixels.
+/// The panel's size on the screen.
 const fn size(scale: u32) -> (u32, u32) {
-    ((COLUMNS * CELL.0 + 2 * RIM) * scale, (LINES * CELL.1 + 2 * RIM) * scale)
+    (W * scale, H * scale)
 }
 
-fn lit(lines: &[String], x: u32, y: u32) -> bool {
-    let (Some(x), Some(y)) = (x.checked_sub(RIM), y.checked_sub(RIM)) else {
-        return false;
-    };
-    if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 || x / CELL.0 >= COLUMNS {
-        return false;
+type Rgb = [u8; 3];
+
+/// The banner's colours, left to right.
+const BANNER: [Rgb; 2] = [[96, 24, 168], [24, 120, 210]];
+const BAR: Rgb = [0, 0, 0];
+const LINE: Rgb = [18, 18, 24];
+const PICKED: Rgb = [236, 236, 236];
+const TEXT: Rgb = [235, 235, 235];
+const DIM: Rgb = [150, 150, 160];
+const DARK: Rgb = [10, 10, 14];
+const GOLD: Rgb = [255, 196, 40];
+
+/// The panel in its own pixels, one colour each.
+struct Canvas {
+    px: Vec<Rgb>,
+}
+
+impl Canvas {
+    fn new() -> Canvas {
+        Canvas { px: vec![LINE; (W * H) as usize] }
     }
-    let Some(&c) = lines.get((y / CELL.1) as usize).and_then(|l| l.as_bytes().get((x / CELL.0) as usize)) else {
-        return false;
-    };
-    (glyph(c.to_ascii_uppercase())[(y % CELL.1) as usize] >> (GLYPH.0 - 1 - x % CELL.0)) & 1 != 0
+
+    fn fill(&mut self, x: u32, y: u32, w: u32, h: u32, colour: Rgb) {
+        for row in y..(y + h).min(H) {
+            for col in x..(x + w).min(W) {
+                self.px[(row * W + col) as usize] = colour;
+            }
+        }
+    }
+
+    /// Text in the panel's 5x7 letters, each `big` times larger, from `x` (left) at `y` (top).
+    fn text(&mut self, x: u32, y: u32, text: &str, colour: Rgb, big: u32) {
+        for (n, c) in text.bytes().enumerate() {
+            let rows = glyph(c.to_ascii_uppercase());
+            let left = x + n as u32 * 6 * big;
+            for (gy, bits) in rows.iter().enumerate() {
+                for gx in 0..5u32 {
+                    if (bits >> (4 - gx)) & 1 != 0 {
+                        self.fill(left + gx * big, y + gy as u32 * big, big, big, colour);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Text that ends at `right`.
+    fn text_right(&mut self, right: u32, y: u32, text: &str, colour: Rgb) {
+        let w = text.len() as u32 * 6;
+        self.text(right.saturating_sub(w), y, text, colour, 1);
+    }
 }
 
-fn painted(lines: &[String], scale: u32, colours: [&[u8]; 2], pitch: usize) -> Vec<u8> {
+/// f32 to a half (0 to a few; no signs, no infinities needed here).
+fn half(v: f32) -> u16 {
+    if v <= 0.0 {
+        return 0;
+    }
+    let bits = v.to_bits();
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    if exp <= 0 {
+        return 0;
+    }
+    ((exp.min(30) as u16) << 10) | ((bits >> 13) & 0x3ff) as u16
+}
+
+/// A colour as the swap chain's format stores it.
+fn encoded(format: DXGI_FORMAT, [r, g, b]: Rgb) -> Option<Vec<u8>> {
+    Some(match format {
+        DXGI_FORMAT_R8G8B8A8_UNORM => vec![r, g, b, 0xFF],
+        DXGI_FORMAT_B8G8R8A8_UNORM => vec![b, g, r, 0xFF],
+        DXGI_FORMAT_R10G10B10A2_UNORM => {
+            let ten = |c: u8| u32::from(c) * 1023 / 255;
+            (ten(r) | ten(g) << 10 | ten(b) << 20 | 3 << 30).to_le_bytes().to_vec()
+        }
+        // scRGB: linear light, 1 the white of the desktop.
+        DXGI_FORMAT_R16G16B16A16_FLOAT => {
+            let lin = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+            [half(lin(r)), half(lin(g)), half(lin(b)), half(1.0)].iter().flat_map(|h| h.to_le_bytes()).collect()
+        }
+        _ => return None,
+    })
+}
+
+/// The canvas as rows of `pitch` bytes, `scale` times larger.
+fn painted(canvas: &Canvas, format: DXGI_FORMAT, scale: u32, pitch: usize) -> Option<Vec<u8>> {
     let (width, height) = size(scale);
-    let bytes = colours[0].len();
+    let bytes = encoded(format, [0, 0, 0])?.len();
+    let mut cache: HashMap<Rgb, Vec<u8>> = HashMap::new();
     let mut out = vec![0; pitch * height as usize];
-    for y in 0..height / scale {
+    for y in 0..H {
         let top = pitch * (y * scale) as usize;
-        for x in 0..width / scale {
-            let colour = colours[usize::from(lit(lines, x, y))];
+        for x in 0..W {
+            let c = canvas.px[(y * W + x) as usize];
+            let colour = match cache.get(&c) {
+                Some(v) => v.clone(),
+                None => {
+                    let v = encoded(format, c)?;
+                    cache.insert(c, v.clone());
+                    v
+                }
+            };
             for i in 0..scale {
                 let at = top + (x * scale + i) as usize * bytes;
-                out[at..at + bytes].copy_from_slice(colour);
+                out[at..at + bytes].copy_from_slice(&colour);
             }
         }
         for i in 1..scale as usize {
             out.copy_within(top..top + pitch, top + i * pitch);
         }
+        let _ = width;
     }
-    out
+    Some(out)
 }
 
 struct Buffers {
@@ -195,7 +287,7 @@ unsafe impl Send for Buffers {}
 impl Buffers {
     fn new(host: &Host, format: DXGI_FORMAT, scale: u32) -> Option<Buffers> {
         let (width, height) = size(scale);
-        let pitch = (width * colours(format)?[0].len() as u32).next_multiple_of(256);
+        let pitch = (width * encoded(format, [0, 0, 0])?.len() as u32).next_multiple_of(256);
         let bytes = u64::from(pitch) * u64::from(height);
         let uploads = (0..UPLOADS).map(|_| host.upload_buffer(bytes)).collect::<Option<Vec<_>>>()?;
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
@@ -219,9 +311,8 @@ impl Buffers {
         Some(Buffers { format, scale, pitch, uploads, card: card?, turn: 0, fresh: false, used: false })
     }
 
-    fn write(&mut self, lines: &[String]) {
-        let Some(colours) = colours(self.format) else { return };
-        let picture = painted(lines, self.scale, colours, self.pitch as usize);
+    fn write(&mut self, canvas: &Canvas) {
+        let Some(picture) = painted(canvas, self.format, self.scale, self.pitch as usize) else { return };
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read frames ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
@@ -235,8 +326,12 @@ pub(super) struct Menu {
     values: Vec<String>,
     /// The values at start.
     started: Vec<String>,
-    /// The line picked: an item, or an action after them.
+    /// The submenu shown (`PAGES`), or the main page.
+    page: Option<usize>,
+    /// The line picked on the page shown.
     at: usize,
+    /// The line picked on the main page, for going back to it.
+    main_at: usize,
     note: String,
     changed: bool,
     buffers: Option<Buffers>,
@@ -248,39 +343,107 @@ impl Menu {
         // Start the key thread now: F1 must be seen while the menu is closed.
         let _ = keys();
         let values: Vec<String> = ITEMS.iter().map(|i| get(i.var)).collect();
-        Menu { started: values.clone(), values, at: 0, note: String::new(), changed: true, buffers: None, failed: false }
+        Menu { started: values.clone(), values, page: None, at: 0, main_at: 0, note: String::new(), changed: true, buffers: None, failed: false }
     }
 
     fn open() -> bool {
         crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
     }
 
-    fn lines(&self) -> Vec<String> {
-        let total = ITEMS.len() + ACTIONS.len();
-        let first = self.at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
-        let mut out = vec![
-            "SETTINGS                       F1 OR ESC CLOSES".to_owned(),
-            "UP/DOWN PICK  LEFT/RIGHT CHANGE  ENTER DOES IT".to_owned(),
-            String::new(),
-        ];
-        for row in first..(first + ROWS).min(total) {
-            let cursor = if row == self.at { '>' } else { ' ' };
-            let line = if let Some(item) = ITEMS.get(row) {
-                let value = &self.values[row];
-                let shown = index_of(item, value).map_or(value.to_ascii_uppercase(), |i| item.values[i].1.to_owned());
-                let mark = if *value != self.started[row] { if live(item) { " *LIVE" } else { " *" } } else if live(item) { " LIVE" } else { "" };
-                format!("{cursor} {:<27} < {shown} >{mark}", item.label)
-            } else {
-                format!("{cursor} {}", ACTIONS[row - ITEMS.len()])
+    /// The items of the submenu shown, by their index in `ITEMS`.
+    fn items(&self) -> Vec<usize> {
+        match self.page {
+            Some(page) => (0..ITEMS.len()).filter(|&i| usize::from(ITEMS[i].page) == page).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Lines on the page shown.
+    fn count(&self) -> usize {
+        match self.page {
+            Some(_) => self.items().len(),
+            None => PAGES.len() + ACTIONS.len(),
+        }
+    }
+
+    /// The value of item `i` as shown, and its mark.
+    fn shown(&self, i: usize) -> (String, &'static str) {
+        let item = &ITEMS[i];
+        let value = &self.values[i];
+        let shown = index_of(item, value).map_or(value.to_ascii_uppercase(), |n| item.values[n].1.to_owned());
+        let mark = if *value != self.started[i] { if live(item) { "*" } else { "*" } } else { "" };
+        (shown, mark)
+    }
+
+    /// Changed settings in a submenu, for the main page.
+    fn changed_in(&self, page: usize) -> usize {
+        (0..ITEMS.len()).filter(|&i| usize::from(ITEMS[i].page) == page && self.values[i] != self.started[i]).count()
+    }
+
+    fn canvas(&self) -> Canvas {
+        let mut c = Canvas::new();
+        // The banner: two colours blended left to right, the title large.
+        for x in 0..W {
+            let t = x as f32 / (W - 1) as f32;
+            let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
+            let colour = [mix(BANNER[0][0], BANNER[1][0]), mix(BANNER[0][1], BANNER[1][1]), mix(BANNER[0][2], BANNER[1][2])];
+            c.fill(x, 0, 1, HEADER, colour);
+        }
+        let title = "JULIO MENU";
+        let tw = title.len() as u32 * 18;
+        c.text((W - tw) / 2 + 2, 7, title, [0, 0, 0], 3);
+        c.text((W - tw) / 2, 5, title, [255, 255, 255], 3);
+        let sub = "GTA VI ON PC  -  DLSS EDITION";
+        c.text((W - sub.len() as u32 * 6) / 2, 33, sub, [230, 230, 255], 1);
+        // The bar: where we are, and which line of how many.
+        let y = HEADER;
+        c.fill(0, y, W, ROW, BAR);
+        let name = self.page.map_or("MAIN MENU", |p| PAGES[p]);
+        c.text(6, y + 3, name, GOLD, 1);
+        c.text_right(W - 6, y + 3, &format!("{}/{}", self.at + 1, self.count()), TEXT, 1);
+        // The lines.
+        let total = self.count();
+        let first = self.at.saturating_sub(VISIBLE / 2).min(total.saturating_sub(VISIBLE));
+        let items = self.items();
+        for (row, n) in (first..(first + VISIBLE).min(total)).enumerate() {
+            let y = HEADER + ROW + row as u32 * ROW;
+            let picked = n == self.at;
+            let (bg, fg, dim) = if picked { (PICKED, DARK, [70, 70, 80]) } else { (LINE, TEXT, DIM) };
+            c.fill(0, y, W, ROW, bg);
+            if picked {
+                c.fill(0, y, 3, ROW, BANNER[0]);
+            }
+            let (label, right, mark): (String, String, &str) = match self.page {
+                Some(_) => {
+                    let i = items[n];
+                    let (shown, mark) = self.shown(i);
+                    let live = if live(&ITEMS[i]) { " LIVE" } else { "" };
+                    (format!("{}{live}", ITEMS[i].label), format!("< {shown} >"), mark)
+                }
+                None if n < PAGES.len() => {
+                    let changed = self.changed_in(n);
+                    let right = if changed > 0 { format!("{changed} CHANGED  >") } else { ">".to_owned() };
+                    (PAGES[n].to_owned(), right, "")
+                }
+                None => (ACTIONS[n - PAGES.len()].to_owned(), String::new(), ""),
             };
-            out.push(line.chars().take(COLUMNS as usize).collect());
+            let room = COLUMNS.saturating_sub(right.len() + 2);
+            let label: String = label.chars().take(room).collect();
+            c.text(8, y + 3, &label, fg, 1);
+            c.text_right(W - 6, y + 3, &right, if mark.is_empty() { dim } else { GOLD }, 1);
+            if !mark.is_empty() {
+                c.text(W - 6 - right.len() as u32 * 6 - 8, y + 3, mark, GOLD, 1);
+            }
         }
-        while out.len() < 3 + ROWS {
-            out.push(String::new());
-        }
-        out.push(String::new());
-        out.push(if self.note.is_empty() { "* = CHANGED: APPLIES AT THE NEXT START UNLESS LIVE".to_owned() } else { self.note.clone() });
-        out
+        // The footer: the keys, and a note.
+        let y = HEADER + ROW + VISIBLE as u32 * ROW;
+        c.fill(0, y, W, 2 * ROW, BAR);
+        let keys = if self.page.is_some() { "ENTER/ARROWS CHANGE  BACKSPACE BACK" } else { "ENTER OPENS  F1 OR ESC CLOSES" };
+        c.text(6, y + 3, keys, DIM, 1);
+        let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT NEXT START UNLESS LIVE" } else { &self.note };
+        let note: String = note.chars().take(COLUMNS).collect();
+        c.text(6, y + ROW + 2, &note, if self.note.is_empty() { DIM } else { GOLD }, 1);
+        c
     }
 
     /// Changes item `i` by `step` (+1 / -1) through its values.
@@ -405,10 +568,9 @@ impl Menu {
         if pressed.is_empty() {
             return;
         }
-        let total = ITEMS.len() + ACTIONS.len();
         for vk in pressed {
             let open = Self::open();
-            if vk == VK_F1 || (open && vk == VK_ESCAPE) {
+            if vk == VK_F1 || (open && vk == VK_ESCAPE && self.page.is_none()) {
                 crate::SETTINGS_MENU_OPEN.store(!open && vk == VK_F1, Ordering::Relaxed);
                 self.note.clear();
                 self.changed = true;
@@ -417,13 +579,26 @@ impl Menu {
             if !open {
                 continue;
             }
+            let total = self.count().max(1);
             match vk {
                 VK_UP => self.at = (self.at + total - 1) % total,
                 VK_DOWN => self.at = (self.at + 1) % total,
-                VK_LEFT if self.at < ITEMS.len() => self.change(self.at, -1),
-                VK_RIGHT if self.at < ITEMS.len() => self.change(self.at, 1),
-                VK_RETURN if self.at < ITEMS.len() => self.change(self.at, 1),
-                VK_RETURN => match self.at - ITEMS.len() {
+                VK_BACK | VK_ESCAPE => {
+                    if self.page.take().is_some() {
+                        self.at = self.main_at;
+                    }
+                }
+                VK_LEFT | VK_RIGHT | VK_RETURN if self.page.is_some() => {
+                    let i = self.items()[self.at];
+                    self.change(i, if vk == VK_LEFT { -1 } else { 1 });
+                }
+                VK_RETURN if self.at < PAGES.len() => {
+                    self.main_at = self.at;
+                    self.page = Some(self.at);
+                    self.at = 0;
+                    self.note.clear();
+                }
+                VK_RETURN => match self.at - PAGES.len() {
                     0 => {
                         if self.save() {
                             self.restart();
@@ -454,15 +629,16 @@ impl Menu {
             self.failed = self.buffers.is_none();
             self.changed = true;
         }
-        let lines = if self.changed { Some(self.lines()) } else { None };
+        let canvas = if self.changed { Some(self.canvas()) } else { None };
         let Some(buffers) = &mut self.buffers else { return };
-        if let Some(lines) = lines {
+        if let Some(canvas) = canvas {
             self.changed = false;
-            buffers.write(&lines);
+            buffers.write(&canvas);
         }
         let (w, h) = size(scale);
         let (w, h) = (w.min(width), h.min(height));
-        let (x, y) = ((width - w) / 2, (height - h) / 2);
+        // Top left, as the GTA V menus sit.
+        let (x, y) = ((width / 32).min(width - w), (height / 18).min(height - h));
         let list = &list.list;
         // SAFETY: an open list and live resources; the box lies within both.
         unsafe {
@@ -498,31 +674,44 @@ impl Menu {
 mod tests {
     use super::*;
 
+    fn menu() -> Menu {
+        let values: Vec<String> = ITEMS.iter().map(|i| i.values[0].0.to_owned()).collect();
+        Menu { started: values.clone(), values, page: None, at: 0, main_at: 0, note: String::new(), changed: false, buffers: None, failed: false }
+    }
+
     #[test]
-    fn every_line_fits_and_every_character_has_a_picture() {
-        let mut menu = Menu { values: ITEMS.iter().map(|_| String::new()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, buffers: None, failed: false };
-        menu.started = menu.values.clone();
-        for at in 0..ITEMS.len() + ACTIONS.len() {
-            menu.at = at;
-            for line in menu.lines() {
-                assert!(line.len() <= COLUMNS as usize, "{line}");
-                for c in line.bytes() {
-                    assert_ne!(glyph(c.to_ascii_uppercase()), glyph(b'#'), "{line}: {}", c as char);
-                }
+    fn every_label_and_value_has_letters_for_it() {
+        let texts = ITEMS.iter().flat_map(|i| std::iter::once(i.label).chain(i.values.iter().map(|v| v.1)));
+        for t in texts.chain(PAGES).chain(ACTIONS) {
+            for c in t.bytes() {
+                assert_ne!(glyph(c.to_ascii_uppercase()), glyph(b'#'), "{t}: {}", c as char);
+            }
+        }
+        assert!(ITEMS.iter().all(|i| usize::from(i.page) < PAGES.len()));
+    }
+
+    #[test]
+    fn every_page_draws() {
+        let mut m = menu();
+        let _ = m.canvas();
+        for p in 0..PAGES.len() {
+            m.page = Some(p);
+            for at in 0..m.count() {
+                m.at = at;
+                let _ = m.canvas();
             }
         }
     }
 
     #[test]
     fn values_cycle_both_ways() {
-        let mut menu = Menu { values: ITEMS.iter().map(|i| i.values[0].0.to_owned()).collect(), started: Vec::new(), at: 0, note: String::new(), changed: false, buffers: None, failed: false };
-        menu.started = menu.values.clone();
+        let mut m = menu();
         let n = ITEMS[0].values.len();
         for _ in 0..n {
-            menu.change(0, 1);
+            m.change(0, 1);
         }
-        assert_eq!(menu.values[0], ITEMS[0].values[0].0);
-        menu.change(0, -1);
-        assert_eq!(menu.values[0], ITEMS[0].values[n - 1].0);
+        assert_eq!(m.values[0], ITEMS[0].values[0].0);
+        m.change(0, -1);
+        assert_eq!(m.values[0], ITEMS[0].values[n - 1].0);
     }
 }
