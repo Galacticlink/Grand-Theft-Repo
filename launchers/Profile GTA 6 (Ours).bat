@@ -87,6 +87,10 @@ set "VICTORY_PANEL=1"
 rem Release build: none of the diagnostics counters and per-second reports that cost CPU on every draw.
 echo Building the pipelines recorded by earlier sessions before the game starts (faster loading, fewer stutters)...
 target\diag\victory.exe config > "%LOG%" 2>&1
+rem A copy of the build's symbols for Claude to name the slow functions (the build's own files are hard links).
+if not exist "D:\Games\GTA6\sym-ours" mkdir "D:\Games\GTA6\sym-ours"
+copy /y "target\diag\victory.pdb" "D:\Games\GTA6\sym-ours\victory.pdb" >nul
+copy /y "target\diag\victory.exe" "D:\Games\GTA6\sym-ours\victory.exe" >nul
 rem Sample the busiest threads every 5 ms from 3 to 5 minutes in: where the frame time goes.
 set "VICTORY_PROFILE=180,300,5,D:\Games\GTA6\profile_stacks.txt"
 echo Starting GTA 6 (fast build)... log: %LOG%
