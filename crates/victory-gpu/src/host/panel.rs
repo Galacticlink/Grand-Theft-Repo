@@ -27,7 +27,7 @@ const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
 const COLUMNS: u32 = 40;
-const LINES: u32 = 9;
+const LINES: u32 = 11;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -230,6 +230,16 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
         match crate::fg::shown_per_frame() {
             1 => format!("FPS {:.1}  FRAME {ms:.1} MS", 1e3 / ms.max(0.001)),
             n => format!("FPS {:.1}  FG {:.1}  FRAME {ms:.1} MS", 1e3 / ms.max(0.001), f64::from(n) * 1e3 / ms.max(0.001)),
+        },
+        // Julio: frame generation's amount and whether it is making frames, and DLSS's sizes.
+        match (crate::fg::wanted(), crate::fg::shown_per_frame()) {
+            (0 | 1, _) => "FRAME GEN OFF".to_owned(),
+            (w, 1) => format!("FRAME GEN {w}X ASKED: NOT GENERATING"),
+            (_, n) => format!("FRAME GEN {n}X: {} SHOWN A SECOND", (f64::from(n) * 1e3 / ms.max(0.001)) as u32),
+        },
+        match crate::fg::last_upscale() {
+            Some(([rw, rh], [ow, oh], dlss)) => format!("{} {rw}X{rh} -> {ow}X{oh}", if dlss { "DLSS" } else { "STRETCH" }),
+            None => "GAME OWN UPSCALER".to_owned(),
         },
         format!("DRAWS {:.0}  DROPPED {:.0}  LONGEST {worst:.0}", c[10], c[8]),
         format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
@@ -434,7 +444,8 @@ impl Panel {
                 bottom: h.min(height),
                 back: 1,
             };
-            list.CopyTextureRegion(&to, 0, 0, 0, &from, Some(&part));
+            // Julio: top right (his menu is top left).
+            list.CopyTextureRegion(&to, width.saturating_sub(w), 0, 0, &from, Some(&part));
         }
         self.cost += began.elapsed();
     }

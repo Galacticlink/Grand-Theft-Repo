@@ -439,6 +439,22 @@ pub(crate) fn present_end() {
         let _ = s.sl.reflex_sleep(token);
     }
 }
+/// The last upscale: rendered width and height, output width and height, 1 for DLSS (2 a stretch).
+static UPSCALED: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+
+/// Notes the last upscale for the panel.
+pub(crate) fn note_upscale(render: [u32; 2], out: [u32; 2], dlss: bool) {
+    for (a, v) in UPSCALED.iter().zip([render[0], render[1], out[0], out[1], if dlss { 1 } else { 2 }]) {
+        a.store(v, Ordering::Relaxed);
+    }
+}
+
+/// The last upscale: from, to, and whether DLSS did it (None: no upscale seen).
+pub(crate) fn last_upscale() -> Option<([u32; 2], [u32; 2], bool)> {
+    let v: Vec<u32> = UPSCALED.iter().map(|a| a.load(Ordering::Relaxed)).collect();
+    (v[4] != 0).then(|| ([v[0], v[1]], [v[2], v[3]], v[4] == 1))
+}
+
 /// Frames shown per frame rendered (1 without generation working), as Streamline last said.
 static SHOWN: AtomicU32 = AtomicU32::new(1);
 

@@ -948,10 +948,19 @@ pub(super) fn upscale_now(this: This, up: &Upscale) -> bool {
                 crate::fg::note_titles(up.depth, up.motion);
             }
         }
+        let by_dlss = done;
         if !done {
             done = crate::stretch::record_stretch(&host.device, &list.list, to, from, up.render);
         }
         if done {
+            // Julio's panel: what the picture is upscaled from and to, and how.
+            // SAFETY: live resources.
+            let (o, c) = unsafe { (to.GetDesc(), from.GetDesc()) };
+            let render = [
+                if up.render[0] == 0 { c.Width as u32 } else { up.render[0] },
+                if up.render[1] == 0 { c.Height } else { up.render[1] },
+            ];
+            crate::fg::note_upscale(render, [o.Width as u32, o.Height], by_dlss);
             crate::texture::host_written(output);
             // LOCAL (11/27): frame generation's constants and buffers from every upscale, the
             // stretch too (crate::fg::any_upscale).

@@ -105,9 +105,10 @@ $settings = @{
     VICTORY_HEAP_RECHECK_EVERY = '300'
     # Twice the texture upload bytes a frame (pop-in; the 4080 is half idle).
     VICTORY_TEXTURE_STAGE_MB = '384'
-    # From edsuuu/VI-BR-PORT: every ray a miss at the node test, the ray-tracing skinning and tracing left out with
-    # it, the title's 32-bit graphics heap used in place (18 -> 22-24 fps there), card compares from 64 KB.
-    VICTORY_RT_MISS = '1'; VICTORY_PORT_CONSTANTS = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    # From edsuuu/VI-BR-PORT: the title's 32-bit graphics heap used in place (18 -> 22-24 fps there), card compares
+    # from 64 KB. Its VICTORY_RT_MISS (every ray a miss) is in the F1 menu, off: Julio found the water black and
+    # purple squares on trees and faces with it.
+    VICTORY_PORT_CONSTANTS = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
     # The fog no brighter than the light around (the jail cell flashbanged at 1.5).
     VICTORY_AMBIENT_AIR = '1.0'
     # The console's display is 1080p whatever the PC's monitor is: the title's own FSR4 takes 1080p out only, and
