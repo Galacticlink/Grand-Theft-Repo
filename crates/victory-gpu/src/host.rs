@@ -5933,7 +5933,10 @@ impl Host {
                 lists.push(Some(behind));
                 firsts.iter_mut().for_each(|first| *first += 1);
             }
-            let cuts: Vec<usize> = parts.iter().filter_map(|&n| firsts.get(n).copied()).collect();
+            // `VICTORY_ONE_EXECUTE=1`: the parts in one call to the queue (nothing goes between the calls, and
+            // each call is a fixed cost in the driver, which is most of the submitting thread's time in it).
+            let cuts: Vec<usize> =
+                if one_execute() { Vec::new() } else { parts.iter().filter_map(|&n| firsts.get(n).copied()).collect() };
             // SAFETY: closed lists; the fence is ours.
             let signalled = unsafe {
                 let mut from = 0;
@@ -8219,6 +8222,11 @@ fn ahead_of_writes() -> bool {
 fn wide_min_bytes() -> usize {
     static MIN: OnceLock<usize> = OnceLock::new();
     *MIN.get_or_init(|| std::env::var("VICTORY_WIDE_MIN_KB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0) << 10)
+}
+
+fn one_execute() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_ONE_EXECUTE").is_some_and(|v| v == "1"))
 }
 
 fn refresh_few() -> usize {
