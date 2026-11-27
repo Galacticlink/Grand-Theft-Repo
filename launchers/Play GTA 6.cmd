@@ -15,7 +15,7 @@ if not exist ".git" (
   git init -q -b foxhound
   git remote add origin https://github.com/Galacticlink/gta6-victor.git
 )
-git fetch -q origin foxhound && git reset -q --hard origin/foxhound || (echo DOWNLOAD FAILED - tell Claude & popd & pause & exit /b 1)
+git fetch -q origin foxhound && git reset -q --hard origin/foxhound || (echo DOWNLOAD FAILED - tell Claude & popd & (if not defined NOPAUSE pause) & exit /b 1)
 git log -1 --format="  %%h %%s"
 copy /y "launchers\Play GTA 6.cmd" "D:\Games\GTA6\Play GTA 6.bat" >nul
 popd
@@ -34,19 +34,23 @@ if not exist "%REPO%\victory-settings.txt" (
   >> "%REPO%\victory-settings.txt" echo VICTORY_PANEL=1
 )
 echo Building the newest version (only what changed; the first time several minutes). Log: %BLOG%
-cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & (if not defined NOPAUSE pause) & exit /b 1)
 if /i "%~1"=="bench" (
   set "JULIO_BENCH=1"
   set "LOG=D:\Games\GTA6\bench_log.txt"
   echo BENCH RUN: the game is started, taken into the save by scripted presses of A, and closed after 7 minutes.
   start "bench timer" /min cmd /c "timeout /t 420 /nobreak >nul & taskkill /f /im victory.exe >nul 2>&1"
+  set "JULIO_PROFILE=220,340,5,D:\Games\GTA6\profile_stacks.txt"
+  if not exist "D:\Games\GTA6\sym-fox" mkdir "D:\Games\GTA6\sym-fox"
 )
 if /i "%~1"=="profile" (
   set "JULIO_PROFILE=150,210,4,D:\Games\GTA6\profile_stacks.txt"
   if not exist "D:\Games\GTA6\sym-fox" mkdir "D:\Games\GTA6\sym-fox"
+  echo PROFILE RUN: play normally ^(drive around^) from about 2.5 minutes after the window opens until 3.5 minutes, then close the game.
+)
+if defined JULIO_PROFILE (
   copy /y "%REPO%\target\release\victory.pdb" "D:\Games\GTA6\sym-fox\" >nul
   copy /y "%REPO%\target\release\victory.exe" "D:\Games\GTA6\sym-fox\" >nul
-  echo PROFILE RUN: play normally ^(drive around^) from about 2.5 minutes after the window opens until 3.5 minutes, then close the game.
 )
 echo Making the shader pipelines the game used before, ahead of playing (fewer hitches, things load right;
 echo only new ones are made, so after the first time this is quick)...
