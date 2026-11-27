@@ -1,3 +1,20 @@
+# Julio's GTA VI build (Galacticlink/gta6-victor)
+
+GTA VI, from your own Xbox Series dump, on a Windows PC with an NVIDIA card (made on an RTX 4080 / i9-13900KF).
+It is pepezin-ai/VIctory-NVIDIA (DLSS, DLSS frame generation, the F1 menu) with fixes brought together from the
+other VIctory forks: the NVIDIA megafork, edsuuu/VI-BR-PORT, FrancescoGelosoEterea/VIscosity and our own.
+
+- **Start:** `launchers\Play GTA 6.bat` (it updates from this repository, builds and starts the game).
+- **In the game:** F1 opens the menu (GTA V mod-menu style: arrows, Enter, Backspace back), F3 the stats panel.
+- **Ours on top:** 196,608 descriptor slots (faces and walls), texture rechecks (rainbow/stale textures),
+  384 MB of texture uploads a frame, the 32-bit graphics heap in place and the dstorage pool from VI-BR-PORT,
+  the 1080p-and-up render pools from VIscosity, the sun kept bright by the NaN scrub, the console display at
+  1080p unless DLSS upscales, the game on the fast P-cores.
+
+No game files are in this repository. The rest of this page is the fork's own README.
+
+---
+
 # VIctory on NVIDIA
 
 > **Before you play**

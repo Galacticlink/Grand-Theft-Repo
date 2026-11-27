@@ -60,6 +60,7 @@ const PAGES: [&str; 6] = ["GRAPHICS AND DLSS", "FRAME RATE", "LIGHTING", "TEXTUR
 #[rustfmt::skip]
 const ITEMS: &[Item] = &[
     Item { page: 0, var: "VICTORY_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME FSR4 (SLOW)")], live: false },
+    Item { page: 0, var: "VICTORY_DISPLAY_MODE", label: "OUTPUT RESOLUTION", values: &[("1920x1080", "1080P"), ("2560x1440", "1440P (TEST)"), ("3840x2160", "4K (TEST)")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT (K)"), ("K", "K TRANSFORMER"), ("J", "J TRANSFORMER"), ("M", "M TRANSFORMER"), ("L", "L TRANSFORMER")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("0", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
     Item { page: 0, var: "VICTORY_RENDER_SCALE", label: "RENDER SCALE", values: &[("", "GAME (720P)"), ("0.5", "0.5 (540P)"), ("0.75", "0.75 (810P SHARPER)")], live: false },

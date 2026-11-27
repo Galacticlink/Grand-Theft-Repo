@@ -30,6 +30,10 @@ if not exist "%REPO%\nvidia-sdk\DLSS\lib\Windows_x86_64\rel\nvngx_dlss.dll" (
 >> victory.toml echo cache_dir = 'D:\Games\GTA6\dlss-cache'
 >> victory.toml echo data_dir = 'D:\Games\GTA6\belobug-data'
 >> victory.toml echo test_titles = []
+echo Building the newest version (only what changed; the first time several minutes)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\build-nvidia.ps1" > "D:\Games\GTA6\build_log.txt" 2>&1
+if errorlevel 1 (echo BUILD FAILED - tell Claude. Log: D:\Games\GTA6\build_log.txt & pause & exit /b 1)
+findstr /c:"Built:" "D:\Games\GTA6\build_log.txt" >nul || (echo BUILD FAILED - tell Claude. Log: D:\Games\GTA6\build_log.txt & pause & exit /b 1)
 echo.
 echo First start builds the layer (several minutes) and its shaders. In the game: F1 = settings
 echo (DLSS, frame generation 2x, frame rate cap, resolution), F3 = numbers panel.

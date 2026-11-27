@@ -162,6 +162,9 @@ foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 if ($console -eq 'series-x' -and -not $SeriesX) { Write-Host 'The menu asked for Series X: kept on Series S (DLSS is Series S only).'; $console = 'series-s' }
 # Ray tracing from the menu: rays are real then.
 if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.Remove('VICTORY_RT_MISS') }
+# Julio: a console display above 1080p (F1 menu, OUTPUT RESOLUTION) only with DLSS doing the upscale: the title's
+# own FSR4 takes 1080p out only and crashes otherwise.
+if ($settings.VICTORY_UPSCALE -ne 'dlss' -or -not $dlss) { $settings.VICTORY_DISPLAY_MODE = '1920x1080' }
 # DLSS only where it can be: a menu choice of it without the files or the build falls back to the stretch.
 if ($settings.VICTORY_UPSCALE -eq 'dlss' -and -not $dlss) { $settings.VICTORY_UPSCALE = 'stretch' }
 # DLSS frame generation and real ray tracing do not work together yet (0.1 frames a second): with ray tracing
