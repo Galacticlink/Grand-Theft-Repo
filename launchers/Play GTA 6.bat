@@ -13,10 +13,10 @@ where git >nul 2>&1 && (
   echo Getting the newest version from GitHub ^(Galacticlink/gta6-victor^)...
   pushd "%REPO%"
   if not exist ".git" (
-    git init -q -b main
+    git init -q -b megafork
     git remote add origin https://github.com/Galacticlink/gta6-victor.git
   )
-  git fetch -q origin main && git reset -q --hard origin/main && echo Up to date: & git log -1 --format="  %%h %%s"
+  git fetch -q origin megafork && git reset -q --hard origin/megafork && echo Up to date: & git log -1 --format="  %%h %%s"
   copy /y "launchers\*.bat" "D:\Games\GTA6\" >nul
   popd
 ) || (

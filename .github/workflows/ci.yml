@@ -4,7 +4,7 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, megafork]
   workflow_dispatch:
 jobs:
   build:
