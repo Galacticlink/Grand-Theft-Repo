@@ -60,6 +60,8 @@ set "VICTORY_HOST_WAVE="
 echo.
 echo In the game: F1 = Julio Menu, F3 = stats. First start converts shaders (slow until done).
 echo Kept on the fast P-cores. Log: %LOG%
-start "" /b /wait /abovenormal /affinity FFFF powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" > "%LOG%" 2>&1
+set "AFF=FFFF"
+if defined JULIO_BENCH if exist "D:\Games\GTA6\bench_affinity.txt" set /p AFF=<"D:\Games\GTA6\bench_affinity.txt"
+start "" /b /wait /abovenormal /affinity %AFF% powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" > "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul
