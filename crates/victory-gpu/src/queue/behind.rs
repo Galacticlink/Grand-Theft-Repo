@@ -74,6 +74,12 @@ pub(super) trait Work: Send {
     }
     /// Waits until a folded one is free to go.
     fn settle(_: &Self::Ask) {}
+    /// What kind of thing `ask` waits for, for the line's counts of what our
+    /// thread stood at ([`BLOCKED`]): 1 a fence, 2 a value in memory, 3 lists
+    /// still being recorded; 0 anything else.
+    fn kind(_: &Self::Ask) -> usize {
+        0
+    }
     /// Takes `next`, what its queue was given behind it, along to be done with
     /// it; or gives it back. Whether it is a submission that was taken.
     fn take_along(&mut self, next: Self) -> Result<bool, Self>
@@ -274,8 +280,12 @@ impl<W: Work> Lane<W> {
                     } else {
                         // It stands at something the CPU may write without
                         // a call of ours.
+                        let stood = Instant::now();
                         let (back, out) =
                             self.work.wait_timeout(state, Duration::from_millis(1)).unwrap_or_else(|e| e.into_inner());
+                        let kind = LAST_KIND.load(Relaxed).min(5);
+                        BLOCKED[kind].fetch_add(stood.elapsed().as_micros() as u64, Relaxed);
+                        BLOCKED_TIMES[kind].fetch_add(1, Relaxed);
                         state = back;
                         if out.timed_out() {
                             break;
@@ -335,6 +345,12 @@ impl<W: Work> Lane<W> {
         let (number, forced) = match ready {
             Some(head) => (head.0, false),
             None => {
+                let kind = if folded {
+                    5
+                } else {
+                    heads[0].2.as_ref().map_or(4, W::kind)
+                };
+                LAST_KIND.store(kind, Relaxed);
                 // Nothing is free to run. With a present in the line the
                 // oldest goes on regardless: a wait is not kept across
                 // frames (`super::present`). (Not while there is work whose
@@ -483,6 +499,14 @@ impl Work for Job {
             Job::Value(wait) => Some(Ask::Value(*wait)),
             Job::Lists(_, lists) => Some(Ask::Lists(lists.clone())),
             _ => None,
+        }
+    }
+
+    fn kind(ask: &Ask) -> usize {
+        match ask {
+            Ask::Wait(..) => 1,
+            Ask::Value(..) => 2,
+            Ask::Lists(..) => 3,
         }
     }
 
@@ -694,6 +718,15 @@ static QUEUED: AtomicU64 = AtomicU64::new(0);
 /// present, and for a drain, and the drains; what our thread worked; waits
 /// not met at a present.
 static STATS: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
+
+/// Since the last line, microseconds our thread stood with nothing free to
+/// run, by what the oldest queue's first entry waited for ([`Work::kind`]:
+/// 0 other, 1 a fence, 2 a value in memory, 3 lists being recorded, 4 a
+/// present or nothing asked, 5 work not unfolded yet), and how many times.
+static BLOCKED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static BLOCKED_TIMES: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+/// What the last look found the oldest head waiting for.
+static LAST_KIND: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4);
 const RUNS: usize = 0;
 const PRESENTS: usize = 1;
 const DEPTH: usize = 2;
@@ -945,6 +978,13 @@ pub(super) fn line(frames: f64) {
         s[DRAINS] / frames,
         s[FORCED] / frames,
         s[JOINED] / frames
+    );    let b: Vec<f64> = BLOCKED.iter().map(|v| v.swap(0, Relaxed) as f64 / 1000.0 / frames).collect();
+    let t: Vec<f64> = BLOCKED_TIMES.iter().map(|v| v.swap(0, Relaxed) as f64 / frames).collect();
+    tracing::info!(
+        "our submit thread stood with nothing free to run, per frame: {:.1} ms ({:.0} looks) at a fence, {:.1} ms ({:.0}) at a value \
+         in memory, {:.1} ms ({:.0}) at lists still being recorded, {:.1} ms ({:.0}) at a present or nothing, {:.1} ms ({:.0}) at work \
+         not unfolded, {:.1} ms ({:.0}) other",
+        b[1], t[1], b[2], t[2], b[3], t[3], b[4], t[4], b[5], t[5], b[0], t[0]
     );
 }
 
