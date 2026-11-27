@@ -1,0 +1,43 @@
+@echo off
+title GTA 6 - Julio's build (Series X, DLSS, frame generation; F1 = Julio Menu)
+setlocal
+set "REPO=D:\Games\VIctory-fox"
+set "GAME=D:\Games\GTA6\Julios GTA6 Dump from Xbox"
+set "LOG=D:\Games\GTA6\game_log.txt"
+set "BLOG=D:\Games\GTA6\build_log.txt"
+taskkill /f /im victory.exe >nul 2>&1
+taskkill /f /im victory_sm.exe >nul 2>&1
+set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+if not exist "%REPO%" mkdir "%REPO%"
+echo Getting the newest version from GitHub (Galacticlink/gta6-victor, foxhound)...
+pushd "%REPO%"
+if not exist ".git" (
+  git init -q -b foxhound
+  git remote add origin https://github.com/Galacticlink/gta6-victor.git
+)
+git fetch -q origin foxhound && git reset -q --hard origin/foxhound || (echo DOWNLOAD FAILED - tell Claude & popd & pause & exit /b 1)
+git log -1 --format="  %%h %%s"
+copy /y "launchers\Play GTA 6.cmd" "D:\Games\GTA6\Play GTA 6.bat" >nul
+popd
+cd /d "%REPO%"
+if not exist "%REPO%\nvidia-sdk\Streamline\bin\x64\sl.interposer.dll" (
+  echo Getting NVIDIA's DLSS and frame generation files ^(about 70 MB, from NVIDIA's own GitHub^)...
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\get-nvidia-sdks.ps1"
+)
+> victory.toml echo [paths]
+>> victory.toml echo game_dir = '%GAME%'
+>> victory.toml echo cache_dir = 'D:\Games\GTA6\fox-cache'
+>> victory.toml echo data_dir = 'D:\Games\GTA6\belobug-data'
+>> victory.toml echo test_titles = []
+if not exist "%REPO%\victory-settings.txt" (
+  > "%REPO%\victory-settings.txt" echo # Saved by the F1 menu; applied over the play settings at every start.
+  >> "%REPO%\victory-settings.txt" echo VICTORY_PANEL=1
+)
+echo Building the newest version (only what changed; the first time several minutes). Log: %BLOG%
+cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+echo.
+echo In the game: F1 = Julio Menu, F3 = stats. First start converts shaders (slow until done).
+echo Kept on the fast P-cores. Log: %LOG%
+start "" /b /wait /abovenormal /affinity FFFF powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" > "%LOG%" 2>&1
+echo Game exited with code %ERRORLEVEL%.
+timeout /t 5 >nul

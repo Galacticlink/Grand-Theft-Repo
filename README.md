@@ -1,3 +1,13 @@
+# Julio's GTA VI build (Galacticlink/gta6-victor, branch foxhound)
+
+trustno1-coder/VIctory-NVIDIA (the foxhound base: Series X at 2560x1440 or 4K, DLSS, frame generation) with
+Julio's menu on top: F1 opens the "Julio Menu" drawn like a GTA V mod menu (submenus, arrows, Enter,
+Backspace back), F3 the stats panel in rainbow letters at the top right. Start with `launchers\Play GTA 6.cmd`
+(it updates from this branch, builds and starts the game on the fast cores). No game files are in this repository.
+The rest of this page is the fork's own README.
+
+---
+
 # VIctory on NVIDIA
 
 ## Quick start: how to run it
