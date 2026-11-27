@@ -112,7 +112,9 @@ $settings = @{
     # The game's physical pages in 2 MiB sections (Vilocity: map/unmap 15-40x faster, 11-18 -> 24-29 fps moving). The
     # 32-bit heap in place (VI-BR-PORT, VICTORY_PORT_CONSTANTS) needs one section per reservation, so it is off with
     # them: together the title crashed (a write to 0) 80 s in on 11/27. The F1 menu (ENGINE) switches between them.
-    VICTORY_SECTION_MB = '2'
+    # 11/27 later: the same title crash (a write to 0 at +0x23cf683, 50-80 s in) came back with sections alone and
+    # ray tracing, and never before sections: off, and the 32-bit heap in place back on.
+    VICTORY_SECTION_MB = '0'; VICTORY_PORT_CONSTANTS = '1'
     # The fog no brighter than the light around (the jail cell flashbanged at 1.5).
     VICTORY_AMBIENT_AIR = '1.0'
     # The console's display is 1080p whatever the PC's monitor is: the title's own FSR4 takes 1080p out only, and
