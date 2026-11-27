@@ -37,6 +37,12 @@ rem upscaler ghost (double images, crawling pixels around heads when moving).
 rem The 13900KF's 8 fast P-cores only (16 threads): median 11.2 -> 12.7 fps, up to 18 in Julio's runs.
 echo Starting (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
 echo Close the game with the window's X so the pipelines it built are saved.
-start "" /b /wait /abovenormal /affinity FFFF powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 > "%LOG%" 2>&1
+set RES=720& set LIGHT=0.8& set MODE=normal& set ASYNC=1
+if exist "D:\Games\GTA6\settings.txt" for /f "usebackq tokens=1,2 delims==" %%a in ("D:\Games\GTA6\settings.txt") do set "%%a=%%b"
+set "EXTRA="
+if /i "%MODE%"=="quality" set "EXTRA=-Quality"
+if "%ASYNC%"=="1" set "EXTRA=%EXTRA% -AsyncSubmit"
+echo Settings: %RES%p, shade %LIGHT%, %MODE% mode, async %ASYNC%  (change them with GTA 6 Settings.bat)
+start "" /b /wait /abovenormal /affinity FFFF powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution %RES% -Ambient "%LIGHT%" %EXTRA% > "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul

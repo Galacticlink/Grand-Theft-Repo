@@ -25,6 +25,8 @@ param(
     [switch]$Wave64As32,
     [switch]$WaveWhy,
     [switch]$OldRtSkip,
+    [string]$Ambient,
+    [switch]$AsyncSubmit,
     [ValidateSet('2160', '1440', '1080', '720', '540', '480')][string]$Resolution,
     [string]$Adapter,
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
@@ -38,7 +40,7 @@ $settings = @{
     VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'
     VICTORY_INDIRECT_BATCH = '2'; VICTORY_MAP_THREADS = '1'; VICTORY_TITLE_PRIORITIES = '0'; VICTORY_CARD_AWAKE = '1'
-    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = 'constant:0.1'; VICTORY_D3D12_DRED = 'light'; VICTORY_SKIP_PIPELINES = 'none'
+    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0.8'; VICTORY_D3D12_DRED = 'light'; VICTORY_SKIP_PIPELINES = 'none'
     # Deferred list recording can wash out the whole 3D scene on NVIDIA (7900XTX fork issues #112 and #62).
     VICTORY_THIN = '0'; VICTORY_JOIN_PARTS = '8'; VICTORY_UPLOAD_AHEAD = '1'
     # Cheap picture fixes, on in both sets:
@@ -92,6 +94,11 @@ if ($OldRtSkip -and -not $RayTracing -and (Test-Path -LiteralPath $rtList -PathT
 }
 # -Wave64As32: the 8 compute programs NVIDIA refuses (they still ask for 64-lane waves) run in waves of 32 anyway
 # instead of being dropped every frame (water foam, face glitter?). A test: what crosses wave halves may be wrong.
+# Julio: with VI-BR-PORT's faint constant (constant:0.1) the boat and shade came out black: back to the estimate.
+# -Ambient picks it (GTA 6 Settings.bat): a number is that share of the estimate, constant:<level> a flat light.
+if ($Ambient) { $settings.VICTORY_AMBIENT = $Ambient }
+# -AsyncSubmit: submissions prepared by a thread of the layer's own (VI-BR-PORT: 22.9 -> 24.3 fps, fewer dips).
+if ($AsyncSubmit) { $settings.VICTORY_ASYNC_SUBMIT = '1' }
 if ($Wave64As32) { $settings.VICTORY_WAVE64_AS_32 = '1' }
 # -WaveWhy: every program that keeps 64-lane waves prints why (WAVE64-WHY lines in the log); translates again.
 if ($WaveWhy) { $settings.VICTORY_WAVE_WHY = '1' }
