@@ -114,7 +114,9 @@ $settings = @{
     # them: together the title crashed (a write to 0) 80 s in on 11/27. The F1 menu (ENGINE) switches between them.
     # 11/27 later: the same title crash (a write to 0 at +0x23cf683, 50-80 s in) came back with sections alone and
     # ray tracing, and never before sections: off, and the 32-bit heap in place back on.
-    VICTORY_SECTION_MB = '0'; VICTORY_PORT_CONSTANTS = '1'
+    # 11/27 02:30: the crashes were the F1 menu's saved test settings (they came back with sections off too, and went
+    # with the settings reset): sections back on, the 32-bit heap in place off with them.
+    VICTORY_SECTION_MB = '2'
     # The fog no brighter than the light around (the jail cell flashbanged at 1.5).
     VICTORY_AMBIENT_AIR = '1.0'
     # The console's display is 1080p whatever the PC's monitor is: the title's own FSR4 takes 1080p out only, and
@@ -175,7 +177,9 @@ if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.Remove('VICTORY_RT_MISS')
 if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.VICTORY_AMBIENT = '0' }
 # Julio: a console display above 1080p (F1 menu, OUTPUT RESOLUTION) only with DLSS doing the upscale: the title's
 # own FSR4 takes 1080p out only and crashes otherwise.
-if ($settings.VICTORY_UPSCALE -ne 'dlss' -or -not $dlss) { $settings.VICTORY_DISPLAY_MODE = '1920x1080' }
+# Julio: 1440p reported to the title changed nothing (on Series S it renders for 1080p out whatever the display; the
+# overlay said DLSS 1280x720 -> 1920x1080) and the saved setting was among those that crashed: always 1080p.
+$settings.VICTORY_DISPLAY_MODE = '1920x1080'
 # DLSS only where it can be: a menu choice of it without the files or the build falls back to the stretch.
 if ($settings.VICTORY_UPSCALE -eq 'dlss' -and -not $dlss) { $settings.VICTORY_UPSCALE = 'stretch' }
 # DLSS frame generation and real ray tracing do not work together yet (0.1 frames a second): with ray tracing

@@ -60,7 +60,6 @@ const PAGES: [&str; 6] = ["GRAPHICS AND DLSS", "FRAME RATE", "LIGHTING", "TEXTUR
 #[rustfmt::skip]
 const ITEMS: &[Item] = &[
     Item { page: 0, var: "VICTORY_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME FSR4 (SLOW)")], live: false },
-    Item { page: 0, var: "VICTORY_DISPLAY_MODE", label: "OUTPUT RESOLUTION", values: &[("1920x1080", "1080P"), ("2560x1440", "1440P (TEST)"), ("3840x2160", "4K (TEST)")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT (K)"), ("K", "K TRANSFORMER"), ("J", "J TRANSFORMER"), ("M", "M TRANSFORMER"), ("L", "L TRANSFORMER")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("0", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
     Item { page: 1, var: "VICTORY_FRAME_GEN", label: "FRAME GENERATION", values: &[("", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
@@ -86,8 +85,8 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_FETCH_CHECK", label: "FETCH CHECK", values: OFF_ON, live: false },
     Item { page: 5, var: "VICTORY_WIDE_BACK", label: "WIDE COPY BACK", values: OFF_ON, live: false },
     Item { page: 5, var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: &[("2", "2"), ("1", "1"), ("0", "0 OFF")], live: false },
-    Item { page: 5, var: "VICTORY_SECTION_MB", label: "MEMORY SECTIONS (FAST)", values: &[("0", "OFF"), ("2", "2 MB (TEST, CRASHED)")], live: false },
-    Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "32-BIT HEAP (SECTIONS OFF)", values: &[("1", "ON"), ("", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_SECTION_MB", label: "MEMORY SECTIONS (FAST)", values: &[("2", "2 MB (FAST)"), ("0", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "32-BIT HEAP (SECTIONS OFF)", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 5, var: "VICTORY_ASYNC_SUBMIT", label: "ASYNC SUBMIT", values: UNSET_ON, live: false },
     Item { page: 5, var: "VICTORY_THIN", label: "THIN", values: OFF_ON, live: false },
     Item { page: 5, var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("4", "4"), ("16", "16"), ("1", "1")], live: false },
