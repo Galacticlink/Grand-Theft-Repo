@@ -32,8 +32,10 @@ cd /d "%REPO%"
 echo Building (a few minutes after an update). Log: %BLOG%
 cargo build --locked --profile diag -p victory --features diagnostics > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
 echo BUILD OK>> "%BLOG%"
-echo Starting (Series S, 540p + the game's own upscaler, NVIDIA settings). Log: %LOG%
+rem 720p instead of the fork's 540p: the 4080 sat about 60%% idle at 540p, and half scale made the game's own
+rem upscaler ghost (double images, crawling pixels around heads when moving).
+echo Starting (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
 echo Close the game with the window's X so the pipelines it built are saved.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" > "%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 > "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul
