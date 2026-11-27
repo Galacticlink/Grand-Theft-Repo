@@ -43,6 +43,9 @@ rem Black textures on NVIDIA: the 4080 takes 1,000,000 views at most and the eng
 rem so the game's textures past slot 737,855 read as black. Keep 65,536 instead: the game gets slots up to 934,463
 rem (with 131,072 it used every slot up to that edge too).
 set "VICTORY_CAPPED_DYNAMIC_SLOTS=65536"
+rem Lag: the game waited 140-175 ms a frame at present for the previous frame to be sent, while our
+rem submit thread sat idle 61% of the time. Let the game prepare the next frame meanwhile (2 frames, was 1).
+set "VICTORY_SUBMIT_FRAMES=2"
 rem The fork's own play.ps1 settings (fast path), without AMD-only FSR 4 and ray tracing.
 rem Black faces: wait for a texture's data instead of showing its old/empty image.
 set "VICTORY_TEXTURE_NO_WAIT=0"
@@ -66,7 +69,8 @@ set "VICTORY_UPLOAD_AHEAD=1"
 rem Record every pipeline (for the warm-up launcher), and wait longer for one being made
 rem instead of dropping its draws, which is what left the world black on the first run.
 set "VICTORY_PIPELINE_BOOK=1"
-set "VICTORY_PIPELINE_WAIT_MS=3000"
+rem (Cache is warm now: wait at most 0.5 s for a new pipeline, so a new one is a short hitch, not a 3 s freeze.)
+set "VICTORY_PIPELINE_WAIT_MS=500"
 rem The fork's renderer patches (measured faster by its author; off by default upstream).
 set "VICTORY_PORT_CONSTANTS=1"
 set "VICTORY_PORT_DESCRIPTORS=1"
