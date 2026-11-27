@@ -41,7 +41,9 @@ $settings = @{
     # Cheap picture fixes, on in both sets:
     # - Overbright views: without rays the light probes keep the sky's light indoors. The fog is bounded by 1.5 times
     #   the light around, and what the title left by 2 times the estimate (was 4; ambient.rs).
-    VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_MOST = '2'
+    # Julio: the jail cell still flashbangs (overbright): fog at most the light around, the title's ambient at most
+    # 1.5 times the estimate.
+    VICTORY_AMBIENT_AIR = '1.0'; VICTORY_AMBIENT_MOST = '1.5'
     # - Black blobs: a NaN a shader writes is made 0 before blur and the temporal upscaler spread it (emit/lower.rs).
     VICTORY_NAN_SCRUB = '1'
     # Wait for new shaders rather than skip their draws (a hitch the first time a place is seen). Each pipeline is
@@ -52,7 +54,8 @@ $settings = @{
     # are dropped (descriptor/host.rs dynamic_slots).
     # Julio's RTX 4080: 524288 left the title only 500,000 slots of its own, and faces (skin textures picked by
     # index past them) went missing. 131072 keeps 868,927 for the title with no refused tables seen.
-    VICTORY_DYNAMIC_SLOTS = '131072'
+    # 131072 brought faces back but refused up to 2,400 tables a frame (invisible walls): 196608 is between.
+    VICTORY_DYNAMIC_SLOTS = '196608'
     # Half render scale with the title's own upscaler (Series S needs it with a scale below 1; victory-loader hooks.rs).
     VICTORY_RENDER_SCALE = '0.5'; VICTORY_OWN_UPSCALER = '1'
     # Ray walks end at the root while the structure builder is off (emit/intersect.rs).
