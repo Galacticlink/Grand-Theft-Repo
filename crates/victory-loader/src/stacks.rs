@@ -136,7 +136,10 @@ fn walkable() -> &'static [(usize, usize)] {
     RANGES.get_or_init(|| {
         use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
         let mut out = Vec::new();
-        let names: [&str; 6] = ["", "ntdll.dll", "kernel32.dll", "KernelBase.dll", "ucrtbase.dll", "vcruntime140.dll"];
+        let names: [&str; 12] = [
+            "", "ntdll.dll", "kernel32.dll", "KernelBase.dll", "ucrtbase.dll", "vcruntime140.dll", "d3d12.dll", "D3D12Core.dll",
+            "nvwgf2umx.dll", "win32u.dll", "dxgi.dll", "gdi32.dll",
+        ];
         for name in names {
             let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
             // SAFETY: a module of this process by name (or this program for none); no reference taken.
