@@ -62,7 +62,7 @@ const ITEMS: &[Item] = &[
     Item { page: 0, var: "VICTORY_UPSCALE", label: "UPSCALER", values: &[("dlss", "DLSS"), ("stretch", "STRETCH"), ("", "GAME FSR4 (SLOW)")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT (K)"), ("K", "K TRANSFORMER"), ("J", "J TRANSFORMER"), ("M", "M TRANSFORMER"), ("L", "L TRANSFORMER")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("0", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
-    Item { page: 0, var: "VICTORY_RENDER_SCALE", label: "RENDER SCALE", values: &[("", "GAME (720P)"), ("0.5", "0.5 (540P)"), ("0.75", "0.75")], live: false },
+    Item { page: 0, var: "VICTORY_RENDER_SCALE", label: "RENDER SCALE", values: &[("", "GAME (720P)"), ("0.5", "0.5 (540P)"), ("0.75", "0.75 (810P SHARPER)")], live: false },
     Item { page: 0, var: "VICTORY_OWN_UPSCALER", label: "GAME OWN UPSCALER", values: UNSET_ON, live: false },
     Item { page: 1, var: "VICTORY_FRAME_GEN", label: "FRAME GENERATION", values: &[("", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
     Item { page: 1, var: "VICTORY_FPS_CAP", label: "FRAME RATE CAP", values: &[("", "GAME (30)"), ("60", "60"), ("120", "120"), ("0", "NONE")], live: true },

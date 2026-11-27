@@ -12252,12 +12252,21 @@ impl<'a> Lower<'a> {
         // NaN or an infinity (11/26: the whole picture went white at one
         // angle with only NaN scrubbed: an infinity through bloom or the
         // exposure does the same). |f| >= inf, unordered: true for NaN too.
+        // Julio (11/27): an infinity made 0 drew the sun as a black disc. A NaN is
+        // made 0; an infinity is held at +-4096 (finite values are left), bright
+        // enough for the sun and short of what overflows bloom's halves.
         let c = self.cur;
+        let nan = self.s.m.cmp(c, pred::UNO, f, f);
+        let high = self.s.m.f32(4096f32.to_bits());
+        let low = self.s.m.f32((-4096f32).to_bits());
+        let held = self.binary(36, f, high);
+        let held = self.binary(35, held, low);
         let a = self.unary(6, f);
         let inf = self.s.m.f32(0x7f80_0000);
-        let bad = self.s.m.cmp(c, pred::UGE, a, inf);
+        let infinite = self.s.m.cmp(c, pred::OEQ, a, inf);
+        let finite_or_held = self.s.m.select(c, infinite, held, f);
         let zero = self.s.m.f32(0);
-        self.s.m.select(c, bad, zero, f)
+        self.s.m.select(c, nan, zero, finite_or_held)
     }
 
     fn export(&mut self, b: usize, i: usize) -> Result<(), Why> {
