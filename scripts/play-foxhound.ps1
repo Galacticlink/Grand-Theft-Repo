@@ -145,6 +145,17 @@ foreach ($k in $menu.Keys) {
     if ($menu[$k]) { $settings[$k] = $menu[$k] } else { $settings.Remove($k) }
 }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
+# Julio's overnight bench runs: switches to try, one KEY=value a line, from bench_switches.txt beside the game folder.
+if ($env:JULIO_BENCH) {
+    $benchFile = if ($env:JULIO_BENCH_SWITCHES) { $env:JULIO_BENCH_SWITCHES } else { 'D:\Games\GTA6\bench_switches.txt' }
+    if (Test-Path -LiteralPath $benchFile) {
+        foreach ($line in Get-Content -LiteralPath $benchFile) {
+            if ($line -match '^\s*(VICTORY_[A-Z0-9_]+)\s*=(.*)$') {
+                if ($Matches[2].Trim()) { $settings[$Matches[1]] = $Matches[2].Trim() } else { $settings.Remove($Matches[1]) }
+            }
+        }
+    }
+}
 $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
 # For the menu: what it shows as the current choices, where it saves, and how it starts the game again
 # (-More is not carried over a restart from the menu).
