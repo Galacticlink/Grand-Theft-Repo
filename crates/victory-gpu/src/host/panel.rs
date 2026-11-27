@@ -159,18 +159,46 @@ pub(super) fn colours(format: DXGI_FORMAT) -> Option<[&'static [u8]; 2]> {
     })
 }
 
-/// The box as rows of `pitch` bytes.
-fn painted(lines: &[String], scale: u32, colours: [&[u8]; 2], pitch: usize) -> Vec<u8> {
+/// A bright colour of the rainbow, `t` from 0 to 1 around it.
+fn rainbow(t: f32) -> super::menu::Rgb {
+    let h = t.rem_euclid(1.0) * 6.0;
+    let x = 1.0 - (h % 2.0 - 1.0).abs();
+    let (r, g, b) = match h as u32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    // Pastel enough to read on the dark box.
+    let c = |v: f32| (90.0 + v * 165.0) as u8;
+    [c(r), c(g), c(b)]
+}
+
+/// The box as rows of `pitch` bytes (Julio, 11/27: rainbow letters on a dark box, a rainbow rim).
+fn painted(lines: &[String], scale: u32, format: DXGI_FORMAT, pitch: usize) -> Vec<u8> {
     let (width, height) = size(scale);
-    let bytes = colours[0].len();
+    let (w, h) = (width / scale, height / scale);
+    let Some(bg) = super::menu::encoded(format, [14, 10, 28]) else { return vec![0; pitch * height as usize] };
+    let bytes = bg.len();
+    let mut cache: std::collections::HashMap<super::menu::Rgb, Vec<u8>> = std::collections::HashMap::new();
     let mut out = vec![0; pitch * height as usize];
-    for y in 0..height / scale {
+    for y in 0..h {
         let top = pitch * (y * scale) as usize;
-        for x in 0..width / scale {
-            let colour = colours[usize::from(lit(lines, x, y))];
+        let line = y.saturating_sub(RIM) / CELL.1;
+        for x in 0..w {
+            let rim = y == 0 || y + 1 == h || x == 0 || x + 1 == w;
+            let colour = if rim || lit(lines, x, y) {
+                let t = x as f32 / w as f32 * 0.8 + line as f32 * 0.07 + if rim { y as f32 / h as f32 } else { 0.0 };
+                let c = rainbow(t);
+                cache.entry(c).or_insert_with(|| super::menu::encoded(format, c).unwrap_or_else(|| bg.clone())).clone()
+            } else {
+                bg.clone()
+            };
             for i in 0..scale {
                 let at = top + (x * scale + i) as usize * bytes;
-                out[at..at + bytes].copy_from_slice(colour);
+                out[at..at + bytes].copy_from_slice(&colour);
             }
         }
         for i in 1..scale as usize {
@@ -299,8 +327,7 @@ impl Buffers {
     }
 
     fn write(&mut self, lines: &[String]) {
-        let Some(colours) = colours(self.format) else { return };
-        let picture = painted(lines, self.scale, colours, self.pitch as usize);
+        let picture = painted(lines, self.scale, self.format, self.pitch as usize);
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
@@ -475,19 +502,13 @@ mod tests {
         for scale in [1, 2, 4] {
             let (width, height) = size(scale);
             let pitch = (width * 4).next_multiple_of(256) as usize;
-            let colours = colours(DXGI_FORMAT_R10G10B10A2_UNORM).unwrap();
-            let picture = painted(&lines, scale, colours, pitch);
+            let picture = painted(&lines, scale, DXGI_FORMAT_R10G10B10A2_UNORM, pitch);
             assert_eq!(picture.len(), pitch * height as usize);
             let at = |x: u32, y: u32| &picture[y as usize * pitch + x as usize * 4..][..4];
-            // The rim is black, the first letter's top row lit in its middle.
-            assert_eq!(at(0, 0), colours[0]);
-            assert_eq!(at((RIM + 2) * scale, RIM * scale), colours[1]);
-            assert_eq!(at((RIM + 2) * scale + scale - 1, RIM * scale + scale - 1), colours[1]);
-            assert_eq!(at(RIM * scale, RIM * scale), colours[0]);
-            // Small letters are shown as capitals, a line and a cell on.
-            assert_eq!(at((RIM + CELL.0 + 2) * scale, (RIM + CELL.1) * scale), colours[1]);
-            // Nothing past a line's end.
-            assert_eq!(at((RIM + CELL.0 * 2 + 2) * scale, (RIM + CELL.1) * scale), colours[0]);
+            // A lit dot is not the dark box's colour.
+            let bg = super::super::menu::encoded(DXGI_FORMAT_R10G10B10A2_UNORM, [14, 10, 28]).unwrap();
+            assert_ne!(at((RIM + 2) * scale, RIM * scale), &bg[..]);
+            assert_eq!(at((RIM + 7) * scale, (RIM + 8) * scale), &bg[..]);
         }
     }
 

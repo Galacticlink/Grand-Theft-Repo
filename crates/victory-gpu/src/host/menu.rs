@@ -153,7 +153,7 @@ const fn size(scale: u32) -> (u32, u32) {
     (W * scale, H * scale)
 }
 
-type Rgb = [u8; 3];
+pub(super) type Rgb = [u8; 3];
 
 /// The banner's colours, left to right.
 const BANNER: [Rgb; 2] = [[96, 24, 168], [24, 120, 210]];
@@ -219,7 +219,7 @@ fn half(v: f32) -> u16 {
 }
 
 /// A colour as the swap chain's format stores it.
-fn encoded(format: DXGI_FORMAT, [r, g, b]: Rgb) -> Option<Vec<u8>> {
+pub(super) fn encoded(format: DXGI_FORMAT, [r, g, b]: Rgb) -> Option<Vec<u8>> {
     Some(match format {
         DXGI_FORMAT_R8G8B8A8_UNORM => vec![r, g, b, 0xFF],
         DXGI_FORMAT_B8G8R8A8_UNORM => vec![b, g, r, 0xFF],
