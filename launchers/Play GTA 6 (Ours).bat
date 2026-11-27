@@ -40,8 +40,9 @@ rem Same shader/pipeline cache and saves as the Belobug build (warm cache = no c
 set "VICTORY_CACHE_DIR=D:\Games\GTA6\belobug-cache"
 set "VICTORY_DATA_DIR=D:\Games\GTA6\belobug-data"
 rem Black textures on NVIDIA: the 4080 takes 1,000,000 views at most and the engine kept 262,144 of them for itself,
-rem so the game's textures past slot 737,855 read as black. Keep 131,072 instead: the game gets slots up to 868,863.
-set "VICTORY_CAPPED_DYNAMIC_SLOTS=131072"
+rem so the game's textures past slot 737,855 read as black. Keep 65,536 instead: the game gets slots up to 934,463
+rem (with 131,072 it used every slot up to that edge too).
+set "VICTORY_CAPPED_DYNAMIC_SLOTS=65536"
 rem The fork's own play.ps1 settings (fast path), without AMD-only FSR 4 and ray tracing.
 rem Black faces: wait for a texture's data instead of showing its old/empty image.
 set "VICTORY_TEXTURE_NO_WAIT=0"
