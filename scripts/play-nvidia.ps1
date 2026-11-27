@@ -85,8 +85,8 @@ $settings = @{
     # Copy-backs caught half-written are fetched again (torn.rs).
     VICTORY_FETCH_CHECK = '1'
     VICTORY_INDIRECT_BATCH = '2'; VICTORY_MAP_THREADS = '1'; VICTORY_TITLE_PRIORITIES = '0'; VICTORY_CARD_AWAKE = '1'
-    # The renderer's light stand-in is off (its coarse estimate made indoor light blotchy).
-    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0'; VICTORY_D3D12_DRED = 'light'
+    # Julio: the light stand-in at 0.8 of its estimate (off left the shade and the water black without ray tracing).
+    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0.8'; VICTORY_D3D12_DRED = 'light'
     VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_UPLOAD_AHEAD = '1'
     # Fog bounded by 1.5 times the light around; a NaN a shader writes is made 0 before blur and the upscaler spread it.
     VICTORY_NAN_SCRUB = '1'
@@ -169,6 +169,8 @@ foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 if ($console -eq 'series-x' -and -not $SeriesX) { Write-Host 'The menu asked for Series X: kept on Series S (DLSS is Series S only).'; $console = 'series-s' }
 # Ray tracing from the menu: rays are real then.
 if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.Remove('VICTORY_RT_MISS') }
+# Real rays light the shade themselves: no stand-in then.
+if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.VICTORY_AMBIENT = '0' }
 # Julio: a console display above 1080p (F1 menu, OUTPUT RESOLUTION) only with DLSS doing the upscale: the title's
 # own FSR4 takes 1080p out only and crashes otherwise.
 if ($settings.VICTORY_UPSCALE -ne 'dlss' -or -not $dlss) { $settings.VICTORY_DISPLAY_MODE = '1920x1080' }

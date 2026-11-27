@@ -25,6 +25,9 @@ if not exist "%REPO%\nvidia-sdk\DLSS\lib\Windows_x86_64\rel\nvngx_dlss.dll" (
   echo Getting NVIDIA's DLSS and Frame Generation files ^(about 70 MB, from NVIDIA's own GitHub^)...
   powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\get-nvidia-sdks.ps1"
 )
+rem NGX (DLSS) looks for its features in the folder of whoever starts it first; with frame generation that is
+rem Streamline's, so DLSS super resolution was "not available" and the picture was only stretched (11/27).
+if exist "%REPO%\nvidia-sdk\Streamline\bin\x64" copy /y "%REPO%\nvidia-sdk\DLSS\lib\Windows_x86_64\rel\nvngx_dlss.dll" "%REPO%\nvidia-sdk\Streamline\bin\x64\" >nul 2>&1
 > victory.toml echo [paths]
 >> victory.toml echo game_dir = '%GAME%'
 >> victory.toml echo cache_dir = 'D:\Games\GTA6\dlss-cache'

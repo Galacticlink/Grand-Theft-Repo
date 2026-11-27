@@ -69,7 +69,7 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: UNSET_ON, live: true },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING", values: &[("", "OFF"), ("1", "ON (SLOW, NO FG)")], live: false },
     Item { page: 2, var: "VICTORY_RT_MISS", label: "RAYS MISS (FAST)", values: &[("1", "ON"), ("", "OFF")], live: false },
-    Item { page: 2, var: "VICTORY_AMBIENT", label: "AMBIENT STAND-IN", values: OFF_ON, live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT", label: "SHADE BRIGHTNESS", values: &[("0.8", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF (DARK)")], live: false },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
     Item { page: 2, var: "VICTORY_NAN_SCRUB", label: "BLACK BLOB FIX", values: OFF_ON, live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: OFF_ON, live: false },
