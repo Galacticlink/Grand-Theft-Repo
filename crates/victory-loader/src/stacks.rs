@@ -130,6 +130,31 @@ pub fn dump_stacks() {
 }
 
 /// The thread's frames and its current and base scheduling priority (0-31).
+/// The images a sample's stack is walked through: this program and the system's own.
+fn walkable() -> &'static [(usize, usize)] {
+    static RANGES: std::sync::OnceLock<Vec<(usize, usize)>> = std::sync::OnceLock::new();
+    RANGES.get_or_init(|| {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        let mut out = Vec::new();
+        let names: [&str; 6] = ["", "ntdll.dll", "kernel32.dll", "KernelBase.dll", "ucrtbase.dll", "vcruntime140.dll"];
+        for name in names {
+            let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: a module of this process by name (or this program for none); no reference taken.
+            let base = unsafe { GetModuleHandleW(if name.is_empty() { std::ptr::null() } else { wide.as_ptr() }) } as usize;
+            if base == 0 {
+                continue;
+            }
+            // SAFETY: a mapped image's headers: e_lfanew at 0x3c, SizeOfImage at 0x50 into the PE32+ headers.
+            let size = unsafe {
+                let nt = base + ((base + 0x3c) as *const u32).read_unaligned() as usize;
+                ((nt + 0x50) as *const u32).read_unaligned() as usize
+            };
+            out.push((base, base + size));
+        }
+        out
+    })
+}
+
 pub(crate) fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32, usize)) {
     let mut frames = Vec::with_capacity(MAX_FRAMES);
     let mut info: BasicInfo = BasicInfo {
@@ -172,7 +197,7 @@ pub(crate) fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32, usize)) {
     // the unwinder's own.
     unsafe {
         if GetThreadContext(thread, &mut context.0) != 0 {
-            unwind_into(context.0, low, high, &mut frames);
+            unwind_into(context.0, low, high, &mut frames, Some(walkable()));
         }
         ResumeThread(thread);
     }
