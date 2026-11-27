@@ -108,7 +108,11 @@ $settings = @{
     # From edsuuu/VI-BR-PORT: the title's 32-bit graphics heap used in place (18 -> 22-24 fps there), card compares
     # from 64 KB. Its VICTORY_RT_MISS (every ray a miss) is in the F1 menu, off: Julio found the water black and
     # purple squares on trees and faces with it.
-    VICTORY_PORT_CONSTANTS = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    # The game's physical pages in 2 MiB sections (Vilocity: map/unmap 15-40x faster, 11-18 -> 24-29 fps moving). The
+    # 32-bit heap in place (VI-BR-PORT, VICTORY_PORT_CONSTANTS) needs one section per reservation, so it is off with
+    # them: together the title crashed (a write to 0) 80 s in on 11/27. The F1 menu (ENGINE) switches between them.
+    VICTORY_SECTION_MB = '2'
     # The fog no brighter than the light around (the jail cell flashbanged at 1.5).
     VICTORY_AMBIENT_AIR = '1.0'
     # The console's display is 1080p whatever the PC's monitor is: the title's own FSR4 takes 1080p out only, and
