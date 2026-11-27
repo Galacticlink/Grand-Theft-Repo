@@ -96,6 +96,9 @@ $settings.VICTORY_TEXTURE_NO_WAIT = '0'
 $settings.VICTORY_TEXTURE_CATCHUP = '1'
 # Julio's profile runs (Profile GTA 6.bat): where the process's time goes, sampled (victory-loader profile.rs).
 if ($env:JULIO_PROFILE) { $settings.VICTORY_PROFILE = $env:JULIO_PROFILE }
+# Julio's unattended bench runs (Bench GTA 6.bat): Enter (A on the stand-in pad) every 5 s from 15 s to 4 minutes,
+# past the profile picker and the start screen into the saved game; the launcher ends the run after 7 minutes.
+if ($env:JULIO_BENCH) { $settings.VICTORY_KEYS = '15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,65:Enter,70:Enter,75:Enter,80:Enter,85:Enter,90:Enter,95:Enter,100:Enter,105:Enter,110:Enter,115:Enter,120:Enter,125:Enter,130:Enter,135:Enter,140:Enter,145:Enter,150:Enter,155:Enter,160:Enter,165:Enter,170:Enter,175:Enter,180:Enter,185:Enter,190:Enter,195:Enter,200:Enter,205:Enter,210:Enter,215:Enter,220:Enter,225:Enter,230:Enter,235:Enter,240:Enter' }
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
 
