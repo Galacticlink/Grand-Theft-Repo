@@ -85,11 +85,19 @@ fn leave_out() -> &'static [String] {
 /// `VICTORY_WATER_LIGHT=1` runs them as before.
 const WATER_LIGHT: [&str; 2] = ["5dc3b25986622949", "6f225b641c5b0708"];
 
+/// Julio (11/27): `VICTORY_WATER_LIGHT=a` or `=b` runs one of the two alone (to find which one
+/// leaves the dark blocks: off, the whole sea goes dark; both, it is teal with blocks).
 fn water_light_left_out(shaders: &[Arc<Shader>]) -> bool {
-    static ASKED: OnceLock<bool> = OnceLock::new();
-    !*ASKED.get_or_init(|| std::env::var_os("VICTORY_WATER_LIGHT").is_some_and(|v| v == "1"))
-        && victory_shader::emit::host_settings()[0] == 32
-        && shaders.iter().any(|s| WATER_LIGHT.contains(&s.hash.as_str()))
+    static ASKED: OnceLock<String> = OnceLock::new();
+    let asked = ASKED.get_or_init(|| std::env::var("VICTORY_WATER_LIGHT").unwrap_or_default().trim().to_ascii_lowercase());
+    let run: &[&str] = match asked.as_str() {
+        "1" => &WATER_LIGHT,
+        "a" => &WATER_LIGHT[..1],
+        "b" => &WATER_LIGHT[1..],
+        _ => &[],
+    };
+    victory_shader::emit::host_settings()[0] == 32
+        && shaders.iter().any(|s| WATER_LIGHT.contains(&s.hash.as_str()) && !run.contains(&s.hash.as_str()))
 }
 
 fn left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
