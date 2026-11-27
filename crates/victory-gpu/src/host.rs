@@ -8216,6 +8216,11 @@ fn ahead_of_writes() -> bool {
 /// was.
 /// Up to how many refreshes of a flush are looked at for nothing new on the submitting thread before the
 /// others; more are looked at by the threads that do them (`VICTORY_REFRESH_FEW`, 256 unless given).
+fn wide_min_bytes() -> usize {
+    static MIN: OnceLock<usize> = OnceLock::new();
+    *MIN.get_or_init(|| std::env::var("VICTORY_WIDE_MIN_KB").ok().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0) << 10)
+}
+
 fn refresh_few() -> usize {
     static FEW: OnceLock<usize> = OnceLock::new();
     *FEW.get_or_init(|| std::env::var("VICTORY_REFRESH_FEW").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(256))
@@ -8609,6 +8614,20 @@ impl Batch {
             crate::watch::ask_ahead(&ranges);
         }
         FLUSHES[3].fetch_add(spans.len() as u64, Ordering::Relaxed);
+        // A few small refreshes are done here: waking the kept threads costs more than they take
+        // (`VICTORY_WIDE_MIN_KB`: below this many KiB of spans in all, no textures; 0, unless given: always wide).
+        let small = due.is_empty()
+            && wide_min_bytes() > 0
+            && spans.iter().map(|(_, from, to)| to - from).sum::<usize>() < wide_min_bytes();
+        if small {
+            for (shadow, from, to) in &spans {
+                if many && shadow.nothing_new(*from, *to - *from) {
+                    FLUSHES[2].fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                Self::update(shadow, *from, *to);
+            }
+        } else {
         crate::shadow::wide_each(spans.len() + due.len(), move |i| {
             // The textures first: they are the longer pieces.
             let Some(i) = i.checked_sub(due.len()) else {
@@ -8622,6 +8641,7 @@ impl Batch {
             }
             Self::update(shadow, *from, *to);
         });
+        }
         if ahead {
             crate::watch::ask_ahead_done();
         }
