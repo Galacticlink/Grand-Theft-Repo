@@ -23,6 +23,7 @@ param(
     [switch]$Quality,
     [switch]$RayTracing,
     [switch]$Wave64As32,
+    [switch]$WaveWhy,
     [ValidateSet('2160', '1440', '1080', '720', '540', '480')][string]$Resolution,
     [string]$Adapter,
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
@@ -85,6 +86,8 @@ if (-not $RayTracing -and (Test-Path -LiteralPath $rtList -PathType Leaf)) {
 # -Wave64As32: the 8 compute programs NVIDIA refuses (they still ask for 64-lane waves) run in waves of 32 anyway
 # instead of being dropped every frame (water foam, face glitter?). A test: what crosses wave halves may be wrong.
 if ($Wave64As32) { $settings.VICTORY_WAVE64_AS_32 = '1' }
+# -WaveWhy: every program that keeps 64-lane waves prints why (WAVE64-WHY lines in the log); translates again.
+if ($WaveWhy) { $settings.VICTORY_WAVE_WHY = '1' }
 if ($Quality) {
     # Stretched/jumping bodies: relay stage 1 and no card steps (avatarmanz/VIctory-7900XTX issue 13,
     # fxceless/victory-fork issue 89). Rainbow skin: texture refreshes wait for the runtime's remapping.

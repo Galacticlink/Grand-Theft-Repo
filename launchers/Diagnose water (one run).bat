@@ -1,5 +1,5 @@
 @echo off
-title GTA 6 - WATER/FACE TEST (64-lane programs run as 32) - - Julio's build (NVIDIA Megafork + our fixes)
+title GTA 6 - DIAGNOSE WATER: load into the game, then close it - - Julio's build (NVIDIA Megafork + our fixes)
 setlocal
 set "REPO=D:\Games\VIctory-megafork"
 set "GAME=D:\Games\GTA6\Julios GTA6 Dump from Xbox"
@@ -36,6 +36,6 @@ rem 720p instead of the fork's 540p: the 4080 sat about 60%% idle at 540p, and h
 rem upscaler ghost (double images, crawling pixels around heads when moving).
 echo Starting (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
 echo Close the game with the window's X so the pipelines it built are saved.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 -Wave64As32 > "%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 -WaveWhy > "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul

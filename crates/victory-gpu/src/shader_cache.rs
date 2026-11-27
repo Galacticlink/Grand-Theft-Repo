@@ -67,6 +67,8 @@ fn build() -> [u8; 32] {
             // LOCAL: colours and image stores with NaN made 0.
             "VICTORY_NAN_SCRUB",
             "VICTORY_WAVE64_AS_32",
+            // (only so a run with it translates again and prints its reasons)
+            "VICTORY_WAVE_WHY",
             // LOCAL (fxceless #1216): constant buffer slots marked.
             "VICTORY_CONSTANT_MARKS",
             "VICTORY_WAVE_WIDE",
