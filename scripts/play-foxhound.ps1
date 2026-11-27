@@ -93,6 +93,24 @@ $settings = @{
 $settings.VICTORY_TEXTURE_NO_WAIT = '0'
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
+
+# --- Julio: a memory profile for PCs with less RAM or video memory (F1 menu: ENGINE, MEMORY PROFILE) ---
+# AUTO picks LOW under 24 GB of RAM or 10 GB of video memory. LOW: title memory windows go into the card's memory the
+# CPU writes to (less RAM; 16 GB PCs ran out without it), the textures keep to 80% of the card's budget, the card
+# copies of title buffers to 512 MB, and frame generation (which needs its own room on the card) only if asked.
+$ramGB = try { [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB) } catch { 0 }
+$vramGB = 0
+try {
+    Get-ChildItem 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction Stop |
+        ForEach-Object { $m = (Get-ItemProperty $_.PSPath -Name 'HardwareInformation.qwMemorySize' -ErrorAction SilentlyContinue).'HardwareInformation.qwMemorySize'; if ($m) { $vramGB = [math]::Max($vramGB, [math]::Round([double]$m / 1GB)) } }
+} catch {}
+$memProfile = if ($menu['VICTORY_MENU_MEMORY'] -in 'low', 'normal') { $menu['VICTORY_MENU_MEMORY'] } elseif (($ramGB -gt 0 -and $ramGB -lt 24) -or ($vramGB -gt 0 -and $vramGB -lt 10)) { 'low' } else { 'normal' }
+Write-Host "This PC: $ramGB GB RAM, $vramGB GB video memory: memory profile $memProfile"
+if ($memProfile -eq 'low') {
+    if ($vramGB -ge 8) { $settings.VICTORY_WINDOWS_BAR_MB = '2048' }
+    $settings.VICTORY_TEXTURE_ROOM_PERCENT = '80'
+    $settings.VICTORY_CARD_BUFFERS_MB = '512'
+}
 if (-not $SeriesS) {
     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }

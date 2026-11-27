@@ -86,6 +86,7 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: STAGES, live: false },
     Item { page: 5, var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: STAGES, live: false },
     Item { page: 5, var: "VICTORY_CARD_BUFFERS_MIN_KB", label: "CARD COMPARES FROM KB", values: &[("64", "64"), ("1024", "1024")], live: false },
+    Item { page: 5, var: "VICTORY_MENU_MEMORY", label: "MEMORY PROFILE", values: &[("", "AUTO"), ("low", "LOW RAM/VRAM"), ("normal", "NORMAL")], live: false },
     Item { page: 5, var: "VICTORY_SECTION_MB", label: "MEMORY SECTIONS (FAST)", values: &[("", "2 MB (DEFAULT)"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "CONSTANTS HEAP IN PLACE", values: UNSET_ON, live: false },
 ];
