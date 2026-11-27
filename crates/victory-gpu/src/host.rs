@@ -8214,6 +8214,13 @@ fn ahead_of_writes() -> bool {
 /// earlier than its step: the title's bytes are the same until a step writes
 /// title memory, and behind such a step everything is asked for again, as it
 /// was.
+/// Up to how many refreshes of a flush are looked at for nothing new on the submitting thread before the
+/// others; more are looked at by the threads that do them (`VICTORY_REFRESH_FEW`, 256 unless given).
+fn refresh_few() -> usize {
+    static FEW: OnceLock<usize> = OnceLock::new();
+    *FEW.get_or_init(|| std::env::var("VICTORY_REFRESH_FEW").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(256))
+}
+
 fn refresh_front() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     ahead_of_writes() && (joins_asked().0 > 1 || *ON.get_or_init(|| crate::switch::on("VICTORY_REFRESH_FRONT")))
@@ -8589,9 +8596,8 @@ impl Batch {
         let before = [0, 2].map(|i| PREPARING[i].load(Ordering::Relaxed));
         // Those known to copy nothing are said so here, unless they are very
         // many: then beside the others.
-        const FEW: usize = 256;
         let mut spans = spans;
-        let many = spans.len() > FEW;
+        let many = spans.len() > refresh_few();
         if !many {
             let all = spans.len();
             spans.retain(|(shadow, from, to)| !shadow.nothing_new(*from, *to - *from));
