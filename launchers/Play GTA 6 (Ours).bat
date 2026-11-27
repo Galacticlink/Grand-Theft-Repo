@@ -44,10 +44,12 @@ set "VICTORY_DATA_DIR=D:\Games\GTA6\belobug-data"
 rem Black textures on NVIDIA: the 4080 takes 1,000,000 views at most and the engine kept 262,144 of them for itself,
 rem so the game's textures past slot 737,855 read as black. Keep 65,536 instead: the game gets slots up to 934,463
 rem (with 131,072 it used every slot up to that edge too).
-set "VICTORY_CAPPED_DYNAMIC_SLOTS=65536"
+rem (65,536 left body parts black: draws ran out of the engine's own slots. 131,072 is the balance.)
+set "VICTORY_CAPPED_DYNAMIC_SLOTS=131072"
 rem Lag: the game waited 140-175 ms a frame at present for the previous frame to be sent, while our
 rem submit thread sat idle 61% of the time. Let the game prepare the next frame meanwhile (2 frames, was 1).
-set "VICTORY_SUBMIT_FRAMES=2"
+rem (2 made frames flicker back and forth between two images: back to 1.)
+set "VICTORY_SUBMIT_FRAMES=1"
 rem The fork's own play.ps1 settings (fast path), without AMD-only FSR 4 and ray tracing.
 rem Black faces: wait for a texture's data instead of showing its old/empty image.
 set "VICTORY_TEXTURE_NO_WAIT=0"
