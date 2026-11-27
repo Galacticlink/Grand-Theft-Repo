@@ -442,7 +442,7 @@ impl Menu {
         c.text(6, y + 3, keys, DIM, 1);
         let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT NEXT START UNLESS LIVE" } else { &self.note };
         let note: String = note.chars().take(COLUMNS).collect();
-        c.text(6, y + ROW + 2, &note, if self.note.is_empty() { DIM } else { GOLD });
+        c.text(6, y + ROW + 2, &note, if self.note.is_empty() { DIM } else { GOLD }, 1);
         c
     }
 
