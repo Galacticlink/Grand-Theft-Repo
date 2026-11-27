@@ -35,6 +35,13 @@ if not exist "%REPO%\victory-settings.txt" (
 )
 echo Building the newest version (only what changed; the first time several minutes). Log: %BLOG%
 cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+if /i "%~1"=="profile" (
+  set "JULIO_PROFILE=150,210,4,D:\Games\GTA6\profile_stacks.txt"
+  if not exist "D:\Games\GTA6\sym-fox" mkdir "D:\Games\GTA6\sym-fox"
+  copy /y "%REPO%\target\release\victory.pdb" "D:\Games\GTA6\sym-fox\" >nul
+  copy /y "%REPO%\target\release\victory.exe" "D:\Games\GTA6\sym-fox\" >nul
+  echo PROFILE RUN: play normally ^(drive around^) from about 2.5 minutes after the window opens until 3.5 minutes, then close the game.
+)
 echo Making the shader pipelines the game used before, ahead of playing (fewer hitches, things load right;
 echo only new ones are made, so after the first time this is quick)...
 set "VICTORY_HOST_WAVE=32"

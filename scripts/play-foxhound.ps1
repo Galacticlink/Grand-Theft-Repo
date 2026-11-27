@@ -94,6 +94,8 @@ $settings.VICTORY_TEXTURE_NO_WAIT = '0'
 # Julio: textures load faster after a scene change: with a backlog of 1,024 slots and more (4,405 were due, the
 # oldest 36 frames late), three times the bytes and the time a pass until it drains (16 ms a pass otherwise).
 $settings.VICTORY_TEXTURE_CATCHUP = '1'
+# Julio's profile runs (Profile GTA 6.bat): where the process's time goes, sampled (victory-loader profile.rs).
+if ($env:JULIO_PROFILE) { $settings.VICTORY_PROFILE = $env:JULIO_PROFILE }
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
 
