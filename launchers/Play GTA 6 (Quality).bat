@@ -36,8 +36,9 @@ rem 720p instead of the fork's 540p: the 4080 sat about 60%% idle at 540p, and h
 rem upscaler ghost (double images, crawling pixels around heads when moving).
 rem Quality: the relay hands results back only when they are done and no steps are done ahead on the card
 rem (the fork measured about 7 fps less): against dark flashes, stretched/jumping bodies and broken shadows.
+rem The 13900KF's 8 fast P-cores only (16 threads): median 11.2 -> 12.7 fps, up to 18 in Julio's runs.
 echo Starting QUALITY mode (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
 echo Close the game with the window's X so the pipelines it built are saved.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 -Quality > "%LOG%" 2>&1
+start "" /b /wait /abovenormal /affinity FFFF powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" -Resolution 720 -Quality > "%LOG%" 2>&1
 echo Game exited with code %ERRORLEVEL%.
 timeout /t 5 >nul
