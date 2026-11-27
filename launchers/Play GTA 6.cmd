@@ -38,9 +38,9 @@ cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED 
 if /i "%~1"=="bench" (
   set "JULIO_BENCH=1"
   set "LOG=D:\Games\GTA6\bench_log.txt"
-  echo BENCH RUN: the game is started, taken into the save by scripted presses of A, and closed after 7 minutes.
-  start "bench timer" /min cmd /c "timeout /t 540 /nobreak >nul & taskkill /f /im victory.exe >nul 2>&1"
-  set "JULIO_PROFILE=350,470,5,D:\Games\GTA6\profile_stacks.txt"
+  echo BENCH RUN: the game is started, taken into the save by scripted presses of A, and closed after 13 minutes. Please do not use the PC meanwhile.
+  start "bench timer" /min cmd /c "timeout /t 780 /nobreak >nul & taskkill /f /im victory.exe >nul 2>&1"
+  if exist "D:\Games\GTA6\bench_profile.txt" set "JULIO_PROFILE=350,470,5,D:\Games\GTA6\profile_stacks.txt"
   if not exist "D:\Games\GTA6\sym-fox" mkdir "D:\Games\GTA6\sym-fox"
 )
 if /i "%~1"=="profile" (
