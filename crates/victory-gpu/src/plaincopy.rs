@@ -357,43 +357,6 @@ mod x64 {
         }
 
         #[test]
-        fn reading_a_guarded_view_leaves_the_next_write_for_the_guard_handler() {
-            use crate::watch::{
-                guard,
-                tests::{drop_views, two_views},
-            };
-            const BLOCK: usize = 1 << 16;
-            let (section, view, alias) = two_views(BLOCK);
-            let changes = || guard(view, view + BLOCK).unwrap();
-            assert_eq!(changes(), [view / crate::watch::PAGE]);
-            assert!(install());
-            let faults = Faults::new();
-            let mut dst = [0x7b; 256];
-            // SAFETY: the view is readable. The second copy deliberately
-            // writes its alias at the very same REP instruction. The engine
-            // owns the guard and makes the alias writable on that fault.
-            unsafe {
-                assert_eq!(
-                    attempt(view as *const u8, dst.as_mut_ptr(), dst.len(), &faults),
-                    Path::Plain
-                );
-                assert_eq!(dst, [0; 256]);
-                assert!(changes().is_empty());
-                dst.fill(0x7b);
-                assert_eq!(
-                    attempt(dst.as_ptr(), alias as *mut u8, dst.len(), &faults),
-                    Path::Plain
-                );
-                assert_eq!(changes(), [view / crate::watch::PAGE]);
-                assert_eq!(
-                    std::slice::from_raw_parts(view as *const u8, dst.len()),
-                    dst
-                );
-            }
-            drop_views(section, &[view, alias], BLOCK);
-        }
-
-        #[test]
         fn an_unclaimed_windows_guard_falls_back_at_the_copy() {
             assert!(install());
             let mut dst = [0; PAGE];

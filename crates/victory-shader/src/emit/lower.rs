@@ -405,11 +405,6 @@ struct Lower<'a> {
 // shortcut: a genuine loop of more iterations than this is cut short too.
 pub(super) const LOOP_LIMIT: u32 = 1 << 20;
 
-/// Lane masks read as numbers (`s_bcnt1`, `s_ff1`, `v_mbcnt`, scalar
-/// compares, bit tests) are ballots of the lanes' booleans, taken where the
-/// mask is written: structurisation's `active` masks hold only lanes that
-/// reach that block, so the ballot misses none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// `VICTORY_NAN_SCRUB=1` (ported from the NVIDIA megafork via codec-d/feloxy
 /// run I; on in our launcher): see `Lower::scrub_nan`.
 pub(crate) fn nan_scrub() -> bool {
@@ -417,6 +412,11 @@ pub(crate) fn nan_scrub() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_NAN_SCRUB").is_some_and(|v| v == "1"))
 }
 
+/// Lane masks read as numbers (`s_bcnt1`, `s_ff1`, `v_mbcnt`, scalar
+/// compares, bit tests) are ballots of the lanes' booleans, taken where the
+/// mask is written: structurisation's `active` masks hold only lanes that
+/// reach that block, so the ballot misses none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaskData {
     /// Compute: host lane n is console lane n (the program declares the
     /// console's wave size), so ballots are the console's masks bit for bit
