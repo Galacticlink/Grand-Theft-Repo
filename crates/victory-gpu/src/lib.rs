@@ -184,6 +184,8 @@ mod indirect;
 #[cfg(windows)]
 mod nanmeter;
 #[cfg(windows)]
+mod hlsl;
+#[cfg(windows)]
 mod inplace;
 #[cfg(windows)]
 mod port_journal;
