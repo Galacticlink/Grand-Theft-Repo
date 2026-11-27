@@ -16,6 +16,8 @@ where git >nul 2>&1 && (
     git remote add origin https://github.com/Galacticlink/gta6-victor.git
   )
   git fetch -q origin main && git reset -q --hard origin/main && echo Up to date: & git log -1 --format="  %%h %%s"
+  copy /y "launchers\*.bat" "D:\Games\GTA6\" >nul
+  copy /y "launchers\*.reg" "D:\Games\GTA6\" >nul
   popd
 ) || (
   echo Git not found: unpacking ours-src.zip instead...
