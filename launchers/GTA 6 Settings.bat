@@ -16,7 +16,7 @@ echo.
 echo  S. Save and close        Q. Close without saving
 echo ============================================
 choice /c 1234SQ /n /m "Pick: "
-if errorlevel 6 exit /b
+if errorlevel 6 goto :eof
 if errorlevel 5 goto save
 if errorlevel 4 goto async
 if errorlevel 3 goto mode
@@ -50,5 +50,5 @@ goto menu
 >> "%CFG%" echo LIGHT=!LIGHT!
 >> "%CFG%" echo MODE=!MODE!
 >> "%CFG%" echo ASYNC=!ASYNC!
-echo Saved. Start Play GTA 6.bat.
-timeout /t 3 >nul
+echo Saved.
+timeout /t 2 >nul

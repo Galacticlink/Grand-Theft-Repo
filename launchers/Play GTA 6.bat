@@ -37,6 +37,8 @@ rem upscaler ghost (double images, crawling pixels around heads when moving).
 rem The 13900KF's 8 fast P-cores only (16 threads): median 11.2 -> 12.7 fps, up to 18 in Julio's runs.
 echo Starting (Series S, 720p + the game's own upscaler, NVIDIA settings). Log: %LOG%
 echo Close the game with the window's X so the pipelines it built are saved.
+choice /c PS /t 4 /d P /n /m "Starting in 4 seconds. Press S for settings (resolution, brightness, mode)... "
+if errorlevel 2 call "D:\Games\GTA6\GTA 6 Settings.bat"
 set RES=720& set LIGHT=0.8& set MODE=normal& set ASYNC=1
 if exist "D:\Games\GTA6\settings.txt" for /f "usebackq tokens=1,2 delims==" %%a in ("D:\Games\GTA6\settings.txt") do set "%%a=%%b"
 set "EXTRA="
