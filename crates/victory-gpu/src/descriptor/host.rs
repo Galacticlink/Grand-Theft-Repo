@@ -1469,7 +1469,13 @@ fn dynamic_slots(count: u32, null: u32) -> u32 {
         static CAPPED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
         return *CAPPED.get_or_init(|| {
             let asked = std::env::var("VICTORY_DYNAMIC_SLOTS").ok().and_then(|v| v.trim().parse::<u32>().ok());
-            let slots = asked.unwrap_or(DYNAMIC).clamp(DYNAMIC, null / 2);
+            // (Julio's RTX 4080: with 500,000 dynamic slots the title kept only
+            // 500,000 of its own in place, and the textures it picks by index
+            // past them (faces, skin) read null: faces missing, eyes and
+            // teeth only. Fewer than the default may be asked for now; at
+            // 131,072 the title keeps 868,927 and our build's runs drew
+            // everything; 65,536 ran out (black body parts).)
+            let slots = asked.unwrap_or(DYNAMIC).clamp(1 << 16, null / 2);
             if slots != DYNAMIC {
                 tracing::warn!(slots, title_in_place = null - slots, "LOCAL dynamic descriptor slots on a capped view heap");
             }

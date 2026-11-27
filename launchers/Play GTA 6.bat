@@ -1,0 +1,39 @@
+@echo off
+title GTA 6 - Julio's build (NVIDIA Megafork + our fixes)
+setlocal
+set "REPO=D:\Games\VIctory-megafork"
+set "GAME=D:\Games\GTA6\Julios GTA6 Dump from Xbox"
+set "LOG=D:\Games\GTA6\game_log.txt"
+set "BLOG=D:\Games\GTA6\build_log.txt"
+taskkill /f /im victory.exe >nul 2>&1
+taskkill /f /im victory_sm.exe >nul 2>&1
+set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
+if not exist "%REPO%" mkdir "%REPO%"
+where git >nul 2>&1 && (
+  echo Getting the newest version from GitHub ^(Galacticlink/gta6-victor^)...
+  pushd "%REPO%"
+  if not exist ".git" (
+    git init -q -b main
+    git remote add origin https://github.com/Galacticlink/gta6-victor.git
+  )
+  git fetch -q origin main && git reset -q --hard origin/main && echo Up to date: & git log -1 --format="  %%h %%s"
+  copy /y "launchers\*.bat" "D:\Games\GTA6\" >nul
+  popd
+) || (
+  echo Git not found: unpacking megafork-src.zip instead...
+  tar -xf "D:\Games\GTA6\megafork-src.zip" -C "D:\Games" || (echo UNPACK FAILED & pause & exit /b 1)
+)
+cd /d "%REPO%"
+> victory.toml echo [paths]
+>> victory.toml echo game_dir = '%GAME%'
+>> victory.toml echo cache_dir = 'D:\Games\GTA6\megafork-cache'
+>> victory.toml echo data_dir = 'D:\Games\GTA6\belobug-data'
+>> victory.toml echo test_titles = []
+echo Building (a few minutes after an update). Log: %BLOG%
+cargo build --locked --profile diag -p victory --features diagnostics > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+echo BUILD OK>> "%BLOG%"
+echo Starting (Series S, 540p + the game's own upscaler, NVIDIA settings). Log: %LOG%
+echo Close the game with the window's X so the pipelines it built are saved.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%REPO%\scripts\play-nvidia.ps1" -Exe "%GAME%\game_scarlett_master.exe" > "%LOG%" 2>&1
+echo Game exited with code %ERRORLEVEL%.
+timeout /t 5 >nul

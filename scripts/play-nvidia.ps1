@@ -29,8 +29,9 @@ param(
     [uint32]$WindowsBarMB
 )
 $settings = @{
-    # This fork's play set (scripts\play.ps1, not -Safe): the speed set.
-    VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_RELAY = '2'; VICTORY_CARD_STEPS = '2'
+    # This fork's play set (scripts\play.ps1, not -Safe): the speed set. (Julio's build: texture refreshes wait for
+    # the runtime's remapping, TEXTURE_NO_WAIT=0, against rainbow/pixelated skin and black faces.)
+    VICTORY_TEXTURE_NO_WAIT = '0'; VICTORY_RELAY = '2'; VICTORY_CARD_STEPS = '2'
     VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'
     VICTORY_INDIRECT_BATCH = '2'; VICTORY_MAP_THREADS = '1'; VICTORY_TITLE_PRIORITIES = '0'; VICTORY_CARD_AWAKE = '1'
@@ -49,7 +50,9 @@ $settings = @{
     VICTORY_PIPELINE_WAIT_MS = '10000'
     # NVIDIA caps the shader-visible view heap at 1,000,000: without more dynamic slots thousands of draws a frame
     # are dropped (descriptor/host.rs dynamic_slots).
-    VICTORY_DYNAMIC_SLOTS = '524288'
+    # Julio's RTX 4080: 524288 left the title only 500,000 slots of its own, and faces (skin textures picked by
+    # index past them) went missing. 131072 keeps 868,927 for the title with no refused tables seen.
+    VICTORY_DYNAMIC_SLOTS = '131072'
     # Half render scale with the title's own upscaler (Series S needs it with a scale below 1; victory-loader hooks.rs).
     VICTORY_RENDER_SCALE = '0.5'; VICTORY_OWN_UPSCALER = '1'
     # Ray walks end at the root while the structure builder is off (emit/intersect.rs).

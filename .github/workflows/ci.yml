@@ -1,33 +1,15 @@
+# Julio's build check (he approved one build check per push on 2026-11-26): the
+# diagnostics build the launcher makes on the PC, on a Windows runner. The
+# megafork's full workflow is kept as ci-full.yml, run by hand from Actions.
 name: CI
-
 on:
-  pull_request:
   push:
     branches: [main]
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-
+  workflow_dispatch:
 jobs:
-  check:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
-      # The version and components pinned in rust-toolchain.toml.
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Clippy, diagnostics build
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      # Includes xtask's repository_passes_policy, the asset-policy check.
-      - name: Tests
-        run: cargo test --workspace --locked
+      - uses: actions/checkout@v4
+      - name: Diagnostics build (as Play GTA 6.bat makes it)
+        run: cargo build --locked --profile diag -p victory --features diagnostics
