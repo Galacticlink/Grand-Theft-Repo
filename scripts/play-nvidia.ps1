@@ -67,6 +67,10 @@ $settings = @{
     # Julio's RTX 4080 (16 GB): textures popping in late. 637 slots were due with the oldest 441 frames behind at the
     # default per-frame upload budget: twice the bytes a frame (the 4080 is about half idle at 720p).
     VICTORY_TEXTURE_STAGE_MB = '384'
+    # Julio: a shirt in rainbow blocks, textures wrong until the area is left. 1,000+ textures picked by index changed
+    # after their upload with nothing to tell of it, some 576 frames later, past the last of the 5 looks (draw.rs
+    # RECHECK_FRAMES): they are now looked at every 300 frames for the whole run (48 KiB read a look).
+    VICTORY_RECHECK_EVERY = '300'
 }
 # Ray tracing mostly off. The structure builder cannot run on NVIDIA (its 64-lane programs are refused; upstream
 # Marvisak/VIctory pull request 2311), so every ray misses, and the passes that turn misses into light made rooms go

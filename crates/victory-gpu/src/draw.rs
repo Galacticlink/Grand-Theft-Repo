@@ -118,6 +118,17 @@ fn recheck_soon() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_RECHECK_SOON").is_none_or(|v| v != "0"))
 }
 
+/// Frames between the looks at an uploaded texture picked by index after
+/// its last look of `RECHECK_FRAMES` (`VICTORY_RECHECK_EVERY`, 300 unless
+/// said; 0: no more looks, as before). A look reads 48 KiB.
+fn recheck_every() -> Option<u64> {
+    static EVERY: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        let every = std::env::var("VICTORY_RECHECK_EVERY").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(300);
+        (every > 0).then_some(every)
+    })
+}
+
 /// Frames ahead the pass before a bake takes slots from that are due only
 /// then ([`bake_exact`]): those of notices (1 and 2), and the first looks
 /// again ([`RECHECK_FRAMES`]), these at the frame's first bake alone (a
@@ -2304,7 +2315,23 @@ impl State {
                         Some(wait) => {
                             host.texture_slot_recheck(index, write, frame + wait, (at, len), print, looks + 1, uploaded)
                         }
-                        None => host.texture_slot_done(index, write, None),
+                        // Past the last look: looked at again every
+                        // `recheck_every()` frames for the rest of the run
+                        // (a texture whose pages the title fills or reuses
+                        // later, with nothing to tell of it, kept the first
+                        // picture for good: rainbow blocks on a shirt).
+                        None => match recheck_every() {
+                            Some(wait) => host.texture_slot_recheck(
+                                index,
+                                write,
+                                frame + wait,
+                                (at, len),
+                                print,
+                                looks,
+                                uploaded,
+                            ),
+                            None => host.texture_slot_done(index, write, None),
+                        },
                     }
                     continue;
                 }
