@@ -89,15 +89,30 @@ $settings = @{
     VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0'; VICTORY_D3D12_DRED = 'light'
     VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_UPLOAD_AHEAD = '1'
     # Fog bounded by 1.5 times the light around; a NaN a shader writes is made 0 before blur and the upscaler spread it.
-    VICTORY_AMBIENT_AIR = '1.5'; VICTORY_NAN_SCRUB = '1'
+    VICTORY_NAN_SCRUB = '1'
     # Wait for new shaders rather than skip their draws (each pipeline is waited for at most once). The F1 menu's
     # SHADER WAIT MS changes it: 0 never waits, things then show up as their shaders are done.
     VICTORY_PIPELINE_WAIT_MS = '10000'
     # NVIDIA caps the shader-visible view heap at 1,000,000: without more dynamic slots thousands of draws a frame
     # are dropped (descriptor/host.rs dynamic_slots).
-    VICTORY_DYNAMIC_SLOTS = '524288'
+    VICTORY_DYNAMIC_SLOTS = '196608'
+    # Julio's RTX 4080: 524288 left the title only 500,000 slots of its own and faces (skin textures picked by index
+    # past them) went missing; 131072 refused up to 2,400 tables a frame (invisible walls). 196608 is between.
     # Memory compares on the card instead of the CPU.
     VICTORY_CARD_BUFFERS_MIN_MB = '1'; VICTORY_CARD_BUFFERS_MB = '1536'
+    # --- Julio's build (Galacticlink/gta6-victor) on top of this one ---
+    # Textures that change after their upload with nothing to tell of it (rainbow shirt): looked at every 300 frames.
+    VICTORY_HEAP_RECHECK_EVERY = '300'
+    # Twice the texture upload bytes a frame (pop-in; the 4080 is half idle).
+    VICTORY_TEXTURE_STAGE_MB = '384'
+    # From edsuuu/VI-BR-PORT: every ray a miss at the node test, the ray-tracing skinning and tracing left out with
+    # it, the title's 32-bit graphics heap used in place (18 -> 22-24 fps there), card compares from 64 KB.
+    VICTORY_RT_MISS = '1'; VICTORY_PORT_CONSTANTS = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
+    # The fog no brighter than the light around (the jail cell flashbanged at 1.5).
+    VICTORY_AMBIENT_AIR = '1.0'
+    # The console's display is 1080p whatever the PC's monitor is: the title's own FSR4 takes 1080p out only, and
+    # crashed (divide by zero) when it was told 2560x1440.
+    VICTORY_DISPLAY_MODE = '1920x1080'
 }
 $console = if ($SeriesX) { 'series-x' } else { 'series-s' }
 if ($Resolution) {
@@ -113,7 +128,7 @@ if ($Resolution) {
 }
 if ($StreamlineDir) { $settings.VICTORY_STREAMLINE_DIR = $StreamlineDir }
 if ($Quality) { $settings.VICTORY_RELAY = '1'; $settings.VICTORY_CARD_STEPS = '0' }
-if ($RayTracing) { $settings.VICTORY_BVH_BUILDER = '1' }
+if ($RayTracing) { $settings.VICTORY_BVH_BUILDER = '1'; $settings.Remove('VICTORY_RT_MISS') }
 if ($Adapter) { $settings.VICTORY_ADAPTER = $Adapter }
 if ($PSBoundParameters.ContainsKey('WindowsBarMB')) {
     $settings.VICTORY_WINDOWS_BAR_MB = $WindowsBarMB.ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -141,6 +156,11 @@ if (Test-Path $menuFile) {
     }
 }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
+# Julio: the menu's console choice of Series X (no DLSS there, the title's FSR4 at the PC's 1440p) crashed: Series S
+# unless -SeriesX is given.
+if ($console -eq 'series-x' -and -not $SeriesX) { Write-Host 'The menu asked for Series X: kept on Series S (DLSS is Series S only).'; $console = 'series-s' }
+# Ray tracing from the menu: rays are real then.
+if ($settings.VICTORY_BVH_BUILDER -eq '1') { $settings.Remove('VICTORY_RT_MISS') }
 # DLSS only where it can be: a menu choice of it without the files or the build falls back to the stretch.
 if ($settings.VICTORY_UPSCALE -eq 'dlss' -and -not $dlss) { $settings.VICTORY_UPSCALE = 'stretch' }
 # DLSS frame generation and real ray tracing do not work together yet (0.1 frames a second): with ray tracing
