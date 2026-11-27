@@ -259,6 +259,10 @@ thread_local! {
 /// last asked, in order, each once, with their written parts; `None` if the range is not write-watched
 /// memory of one reservation. The caller holds the range ([`Asking`]).
 fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
+    static STATS_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*STATS_ON.get_or_init(|| std::env::var_os("VICTORY_ASK_STATS").is_some_and(|v| v == "1")) {
+        return kernel_written_now(first, last);
+    }
     let began = std::time::Instant::now();
     let answer = kernel_written_now(first, last);
     ask_stats(first, last, began.elapsed(), answer.as_ref().map_or(0, Vec::len));
