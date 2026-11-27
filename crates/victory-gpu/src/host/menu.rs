@@ -400,7 +400,7 @@ impl Menu {
         c.fill(0, y, W, ROW, BAR);
         let name = self.page.map_or("MAIN MENU", |p| PAGES[p]);
         c.text(6, y + 3, name, GOLD, 1);
-        c.text_right(W - 6, y + 3, &format!("{}/{}", self.at + 1, self.count()), TEXT, 1);
+        c.text_right(W - 6, y + 3, &format!("{}/{}", self.at + 1, self.count()), TEXT);
         // The lines.
         let total = self.count();
         let first = self.at.saturating_sub(VISIBLE / 2).min(total.saturating_sub(VISIBLE));
@@ -430,7 +430,7 @@ impl Menu {
             let room = COLUMNS.saturating_sub(right.len() + 2);
             let label: String = label.chars().take(room).collect();
             c.text(8, y + 3, &label, fg, 1);
-            c.text_right(W - 6, y + 3, &right, if mark.is_empty() { dim } else { GOLD }, 1);
+            c.text_right(W - 6, y + 3, &right, if mark.is_empty() { dim } else { GOLD });
             if !mark.is_empty() {
                 c.text(W - 6 - right.len() as u32 * 6 - 8, y + 3, mark, GOLD, 1);
             }
@@ -442,7 +442,7 @@ impl Menu {
         c.text(6, y + 3, keys, DIM, 1);
         let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT NEXT START UNLESS LIVE" } else { &self.note };
         let note: String = note.chars().take(COLUMNS).collect();
-        c.text(6, y + ROW + 2, &note, if self.note.is_empty() { DIM } else { GOLD }, 1);
+        c.text(6, y + ROW + 2, &note, if self.note.is_empty() { DIM } else { GOLD });
         c
     }
 
