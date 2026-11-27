@@ -841,6 +841,16 @@ pub(crate) static HEAP_TEXTURES_FULL: AtomicU64 = AtomicU64::new(0);
 /// memory is looked at again, each counted from the look before.
 const RECHECK_FRAMES: [u64; 5] = [4, 12, 40, 120, 400];
 
+/// Frames between the looks at an uploaded texture picked by index after its last look of
+/// `RECHECK_FRAMES` (`VICTORY_RECHECK_EVERY`, 300 unless said; 0: no more looks). A look reads 48 KiB.
+fn recheck_every() -> Option<u64> {
+    static EVERY: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        let every = std::env::var("VICTORY_RECHECK_EVERY").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(300);
+        (every > 0).then_some(every)
+    })
+}
+
 /// Looks at uploaded textures picked by index that found the memory as it
 /// was, and that found it changed (uploaded again), since the start.
 pub(crate) static HEAP_TEXTURES_RECHECKED: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
@@ -3269,7 +3279,13 @@ impl State {
                     outcome(slot_outcome::UNCHANGED);
                     tells.tell(index, write, match RECHECK_FRAMES.get(usize::from(looks) + 1) {
                         Some(wait) => Told::Recheck(frame + wait, (at, len), print, looks + 1, uploaded),
-                        None => Told::Done(None),
+                        // Julio: past the last look, looked at again every `recheck_every()`
+                        // frames for the rest of the run (a shirt in rainbow blocks kept the
+                        // first picture of a texture the title filled later).
+                        None => match recheck_every() {
+                            Some(wait) => Told::Recheck(frame + wait, (at, len), print, looks, uploaded),
+                            None => Told::Done(None),
+                        },
                     });
                     continue;
                 }

@@ -83,7 +83,16 @@ $settings = @{
     VICTORY_LEAVE_OUT = '02384a60fda6f2d0,731a39171b568298'
     # Pipelines the title makes are written down, so `victory warm` can make them ahead
     VICTORY_PIPELINE_BOOK = '1'
+    # --- Julio's fixes (Galacticlink/gta6-victor) ---
+    # Faces: 196,608 dynamic slots (2^18 left the title too few: skin textures picked by index went missing).
+    VICTORY_DYNAMIC_SLOTS = '196608'
+    # Rainbow and wrong textures on skin and shirts: texture refreshes wait for the runtime's remapping, and textures
+    # that change after their upload are looked at again every 300 frames.
+    VICTORY_RECHECK_EVERY = '300'
+    # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
+    VICTORY_AMBIENT_AIR = '1.0'
 }
+$settings.VICTORY_TEXTURE_NO_WAIT = '0'
 if (-not $SeriesS) {
     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }

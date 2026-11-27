@@ -1945,14 +1945,14 @@ pub(crate) const DYNAMIC: u32 = 1 << 18;
 /// refused, with 2,639 indirect draws and dispatches).
 fn dynamic_slots(count: u32, null: u32) -> u32 {
     static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    let most = *MOST.get_or_init(|| {
-        std::env::var("VICTORY_DYNAMIC_SLOTS")
-            .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(DYNAMIC << 2)
-    });
+    static ASKED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    let asked = *ASKED.get_or_init(|| std::env::var("VICTORY_DYNAMIC_SLOTS").ok().and_then(|v| v.trim().parse().ok()));
+    let most = *MOST.get_or_init(|| asked.unwrap_or(DYNAMIC << 2));
     if null < PORTABLE_VIEWS {
-        return DYNAMIC;
+        // Julio's RTX 4080 (a heap capped at 1,000,000): 2^18 left the title 737,000 slots and
+        // faces went missing (skin picked by index past them); 196,608 kept faces and walls.
+        // `VICTORY_DYNAMIC_SLOTS` sets this one too, from 2^16.
+        return asked.map_or(DYNAMIC, |n| n.clamp(1 << 16, null.max(1 << 17) / 2));
     }
     null.saturating_sub(count).min(most).max(DYNAMIC)
 }
