@@ -496,7 +496,36 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
         return;
     }
     RETIREMENTS[1].fetch_add(1, Ordering::Relaxed);
-    RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
+    // 20,000 a frame from the list threads and the submitting one: gathered by each thread and put in the
+    // shared queue 64 at a time, so that the lock is not taken (and waited for, 3% of the submitting thread)
+    // for each. Gathered ones only wait longer; a thread's leftovers go into the queue as it ends.
+    let mut object = Some(object);
+    let _ = LOCAL_RETIRED.try_with(|local| {
+        if let Ok(mut local) = local.try_borrow_mut() {
+            local.0.push((started, Retired::Resource(object.take().expect("taken once"))));
+            if local.0.len() >= 64 {
+                RETIRED.lock().unwrap_or_else(|e| e.into_inner()).extend(local.0.drain(..));
+            }
+        }
+    });
+    if let Some(object) = object {
+        RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
+    }
+}
+
+/// A thread's resources let go and not yet in [`RETIRED`] ([`retire_resource`]).
+struct LocalRetired(Vec<(u64, Retired)>);
+
+impl Drop for LocalRetired {
+    fn drop(&mut self) {
+        if !self.0.is_empty() {
+            RETIRED.lock().unwrap_or_else(|e| e.into_inner()).extend(self.0.drain(..));
+        }
+    }
+}
+
+thread_local! {
+    static LOCAL_RETIRED: std::cell::RefCell<LocalRetired> = std::cell::RefCell::new(LocalRetired(Vec::with_capacity(64)));
 }
 
 /// How many submissions later than it could (the last one that may use it
