@@ -50,6 +50,14 @@ rem Lag: the game waited 140-175 ms a frame at present for the previous frame to
 rem submit thread sat idle 61% of the time. Let the game prepare the next frame meanwhile (2 frames, was 1).
 rem (2 made frames flicker back and forth between two images: back to 1.)
 set "VICTORY_SUBMIT_FRAMES=1"
+rem From codec-d/feloxy run I (RTX 3060: 2.5 -> 10-11 fps in the world, clean faces):
+rem - buffer copies on the card instead of in PC memory (ours capped them at 2,048 MB on a 16 GB card; the
+rem   card then reads them over PCIe every frame), with texture copies capped so both fit;
+rem - NaN scrub: a NaN or infinity a shader writes becomes 0 instead of spreading into black blobs and squares
+rem   through blur and the upscaler (part of the shader cache key: the first run translates shaders again).
+set "VICTORY_CARD_BUFFERS_MB=4096"
+set "VICTORY_TEXTURE_BUDGET_MB=7000"
+set "VICTORY_NAN_SCRUB=1"
 rem The fork's own play.ps1 settings (fast path), without AMD-only FSR 4 and ray tracing.
 rem Black faces: wait for a texture's data instead of showing its old/empty image.
 set "VICTORY_TEXTURE_NO_WAIT=0"
@@ -82,7 +90,7 @@ set "VICTORY_PORT_CBV=1"
 set "VICTORY_PORT_GUARD=1"
 set "VICTORY_PORT_JOURNAL=1"
 rem cool_fox's settings for 32 GB RAM and RTX cards.
-set "VICTORY_LEVELS_ON_DEMAND=1"
+set "VICTORY_LEVELS_ON_DEMAND=0"
 set "VICTORY_CARD_BUFFERS_MIN_KB=64"
 set "VICTORY_AMBIENT_AIR=1.5"
 rem Memory budgets for a 32 GB PC (from cool_fox): less prefetch and idle staging when RAM is short,
