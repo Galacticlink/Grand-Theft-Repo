@@ -24,6 +24,7 @@ param(
     [switch]$RayTracing,
     [switch]$Wave64As32,
     [switch]$WaveWhy,
+    [switch]$OldRtSkip,
     [ValidateSet('2160', '1440', '1080', '720', '540', '480')][string]$Resolution,
     [string]$Adapter,
     [ValidateSet('diag', 'release')][string]$Build = 'diag',
@@ -37,7 +38,7 @@ $settings = @{
     VICTORY_WIDE_BACK = '1'; VICTORY_CARD_REHASH_RUNS = '1'
     VICTORY_JOIN_COPIES = '1'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_RELAY_COPY = '1'
     VICTORY_INDIRECT_BATCH = '2'; VICTORY_MAP_THREADS = '1'; VICTORY_TITLE_PRIORITIES = '0'; VICTORY_CARD_AWAKE = '1'
-    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = '0.8'; VICTORY_D3D12_DRED = 'light'; VICTORY_SKIP_PIPELINES = 'none'
+    VICTORY_SHOW_AFTER = '1'; VICTORY_AMBIENT = 'constant:0.1'; VICTORY_D3D12_DRED = 'light'; VICTORY_SKIP_PIPELINES = 'none'
     # Deferred list recording can wash out the whole 3D scene on NVIDIA (7900XTX fork issues #112 and #62).
     VICTORY_THIN = '0'; VICTORY_JOIN_PARTS = '8'; VICTORY_UPLOAD_AHEAD = '1'
     # Cheap picture fixes, on in both sets:
@@ -45,7 +46,7 @@ $settings = @{
     #   the light around, and what the title left by 2 times the estimate (was 4; ambient.rs).
     # Julio: the jail cell still flashbangs (overbright): fog at most the light around, the title's ambient at most
     # 1.5 times the estimate.
-    VICTORY_AMBIENT_AIR = '1.0'; VICTORY_AMBIENT_MOST = '1.5'
+    VICTORY_AMBIENT_AIR = '0.8'; VICTORY_AMBIENT_MOST = '1.5'
     # - Black blobs: a NaN a shader writes is made 0 before blur and the temporal upscaler spread it (emit/lower.rs).
     VICTORY_NAN_SCRUB = '1'
     # Wait for new shaders rather than skip their draws (a hitch the first time a place is seen). Each pipeline is
@@ -73,6 +74,10 @@ $settings = @{
     # after their upload with nothing to tell of it, some 576 frames later, past the last of the 5 looks (draw.rs
     # RECHECK_FRAMES): they are now looked at every 300 frames for the whole run (48 KiB read a look).
     VICTORY_RECHECK_EVERY = '300'
+    # From edsuuu/VI-BR-PORT (Julio: its water looked right): every ray a miss at the node test, the ray-tracing
+    # skinning (30 CSComputeSkinning programs) and the tracing left out with it; the title's 32-bit graphics heap
+    # used in place, no host copy (its 18 -> 22-24 fps); a faint constant indirect light instead of the probes.
+    VICTORY_RT_MISS = '1'; VICTORY_PORT_CONSTANTS = '1'; VICTORY_CARD_BUFFERS_MIN_KB = '64'
 }
 # Ray tracing mostly off. The structure builder cannot run on NVIDIA (its 64-lane programs are refused; upstream
 # Marvisak/VIctory pull request 2311), so every ray misses, and the passes that turn misses into light made rooms go
@@ -80,7 +85,9 @@ $settings = @{
 # shaders, which are skipped. The screen-probe and visibility traces keep running: skipping those too left their
 # outputs as garbage (rainbow glitter everywhere).
 $rtList = Join-Path $PSScriptRoot 'rt_off_hashes.txt'
-if (-not $RayTracing -and (Test-Path -LiteralPath $rtList -PathType Leaf)) {
+# With VICTORY_RT_MISS (VI-BR-PORT) the resolve passes run again (the white water came from leaving them out);
+# -OldRtSkip skips them as before.
+if ($OldRtSkip -and -not $RayTracing -and (Test-Path -LiteralPath $rtList -PathType Leaf)) {
     $settings.VICTORY_SKIP_PIPELINES = (Get-Content -LiteralPath $rtList -Raw).Trim()
 }
 # -Wave64As32: the 8 compute programs NVIDIA refuses (they still ask for 64-lane waves) run in waves of 32 anyway
