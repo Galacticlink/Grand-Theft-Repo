@@ -35,6 +35,11 @@ if not exist "%REPO%\victory-settings.txt" (
 )
 echo Building the newest version (only what changed; the first time several minutes). Log: %BLOG%
 cargo build --release --locked -p victory > "%BLOG%" 2>&1 || (echo BUILD FAILED - tell Claude & pause & exit /b 1)
+echo Making the shader pipelines the game used before, ahead of playing (fewer hitches, things load right;
+echo only new ones are made, so after the first time this is quick)...
+set "VICTORY_HOST_WAVE=32"
+"%REPO%\target\release\victory.exe" warm --used > "D:\Games\GTA6\warm_log.txt" 2>&1
+set "VICTORY_HOST_WAVE="
 echo.
 echo In the game: F1 = Julio Menu, F3 = stats. First start converts shaders (slow until done).
 echo Kept on the fast P-cores. Log: %LOG%
