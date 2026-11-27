@@ -280,6 +280,9 @@ pub fn run(
     victory_hle::runtime::use_console_timers();
     #[cfg(feature = "diagnostics")]
     diagnostics(&image, &cfg);
+    // The sampling profiler (`VICTORY_PROFILE`) in every build, for the bench runs.
+    #[cfg(all(windows, not(feature = "diagnostics")))]
+    victory_loader::profile_on_schedule(|| 0);
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),
