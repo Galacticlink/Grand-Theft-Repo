@@ -89,10 +89,10 @@ $settings = @{
     # Rainbow and wrong textures on skin and shirts: texture refreshes wait for the runtime's remapping, and textures
     # that change after their upload are looked at again every 300 frames.
     VICTORY_RECHECK_EVERY = '300'
-    # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
-    VICTORY_AMBIENT_AIR = '1.0'
 }
 $settings.VICTORY_TEXTURE_NO_WAIT = '0'
+# Fog no brighter than the light around (the jail cell flashbanged at 1.5).
+$settings.VICTORY_AMBIENT_AIR = '1.0'
 if (-not $SeriesS) {
     if ($Res -eq '1440') { $settings.VICTORY_NATIVE_1440P = '1' }
     elseif ($Res -eq '1080to1440') { $settings.VICTORY_RENDER_1080P = '1' }
