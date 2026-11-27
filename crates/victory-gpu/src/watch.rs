@@ -259,6 +259,64 @@ thread_local! {
 /// last asked, in order, each once, with their written parts; `None` if the range is not write-watched
 /// memory of one reservation. The caller holds the range ([`Asking`]).
 fn kernel_written(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
+    let began = std::time::Instant::now();
+    let answer = kernel_written_now(first, last);
+    ask_stats(first, last, began.elapsed(), answer.as_ref().map_or(0, Vec::len));
+    answer
+}
+
+/// Where the kernel askings' time goes, every 10 s in the log: by thread, and the ranges that took longest.
+fn ask_stats(first: usize, last: usize, took: std::time::Duration, found: usize) {
+    use std::collections::HashMap;
+    struct Stats {
+        since: std::time::Instant,
+        by_thread: HashMap<String, (u64, u64, u64)>,
+        by_range: HashMap<usize, (u64, u64, usize)>,
+        found: u64,
+    }
+    static STATS: Mutex<Option<Stats>> = Mutex::new(None);
+    let name = std::thread::current().name().unwrap_or("title").chars().take_while(|c| !c.is_ascii_digit()).collect::<String>();
+    let ns = took.as_nanos() as u64;
+    let mut g = STATS.lock().unwrap_or_else(|e| e.into_inner());
+    let st = g.get_or_insert_with(|| Stats { since: std::time::Instant::now(), by_thread: HashMap::new(), by_range: HashMap::new(), found: 0 });
+    let t = st.by_thread.entry(name).or_default();
+    t.0 += 1;
+    t.1 += ns;
+    t.2 += ((last - first) * PAGE) as u64;
+    let r = st.by_range.entry(first).or_default();
+    r.0 += 1;
+    r.1 += ns;
+    r.2 = r.2.max((last - first) * PAGE);
+    st.found += found as u64;
+    let secs = st.since.elapsed().as_secs_f64();
+    if secs < 10.0 {
+        return;
+    }
+    let mut threads: Vec<_> = st.by_thread.iter().collect();
+    threads.sort_by_key(|t| std::cmp::Reverse(t.1.1));
+    let threads: Vec<String> = threads
+        .iter()
+        .take(6)
+        .map(|(n, (c, ns, b))| format!("{n}: {:.0} calls/s {:.2} ms/s {:.0} MB/s walked", *c as f64 / secs, *ns as f64 / 1e6 / secs, *b as f64 / secs / 1e6))
+        .collect();
+    let mut ranges: Vec<_> = st.by_range.iter().collect();
+    ranges.sort_by_key(|r| std::cmp::Reverse(r.1.1));
+    let ranges: Vec<String> = ranges
+        .iter()
+        .take(8)
+        .map(|(at, (c, ns, most))| format!("{:#x} {} KB x{:.0}/s {:.2} ms/s", *at * PAGE, most >> 10, *c as f64 / secs, *ns as f64 / 1e6 / secs))
+        .collect();
+    tracing::info!(
+        "write-watch askings (julio stats): {} distinct ranges, {:.0} pages found/s; by thread: {}; longest ranges: {}",
+        st.by_range.len(),
+        st.found as f64 / secs,
+        threads.join(" | "),
+        ranges.join(" | ")
+    );
+    *g = None;
+}
+
+fn kernel_written_now(first: usize, last: usize) -> Option<Vec<(usize, u16)>> {
     use windows_sys::Win32::System::Memory::GetWriteWatch;
     const WRITE_WATCH_FLAG_RESET: u32 = 1;
     FOUND.with(|found| {
