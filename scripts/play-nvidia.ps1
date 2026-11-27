@@ -156,6 +156,9 @@ if (Test-Path $menuFile) {
         if ($v) { $settings[$k] = $v } else { $settings.Remove($k) }
     }
 }
+# Julio: a render scale from the menu (an older build of it offered 0.5 and 0.75) sends the title to its own FSR4,
+# which takes 1280x720 in only and crashed (divide by zero) at 1440x810. Only -Resolution sets one now.
+if (-not $Resolution) { $settings.Remove('VICTORY_RENDER_SCALE'); $settings.Remove('VICTORY_OWN_UPSCALER') }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 # Julio: the menu's console choice of Series X (no DLSS there, the title's FSR4 at the PC's 1440p) crashed: Series S
 # unless -SeriesX is given.
