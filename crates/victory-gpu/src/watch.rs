@@ -344,6 +344,7 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     }
     let _all = Asking::hold_all();
     let (mut asked, mut written) = (Vec::new(), Vec::new());
+    let mut groups = Vec::new();
     let mut i = 0;
     while i < pieces.len() {
         let first = pieces[i].0;
@@ -356,8 +357,19 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
             last = last.max(pieces[k].1);
             k += 1;
         }
-        ask_run(&pieces[i..k], &mut asked, &mut written);
+        groups.push((i, k));
         i = k;
+    }
+    if ask_wide() && groups.len() >= ASK_WIDE_FEW {
+        // The kernel askings of disjoint ranges on the kept threads too: each is 30-70 microseconds of the
+        // submitting thread otherwise, which a frame waits for.
+        let (all, got) = wide_ask(std::sync::Arc::new(pieces), groups);
+        asked = all;
+        written = got;
+    } else {
+        for (i, k) in groups {
+            ask_run(&pieces[i..k], &mut asked, &mut written);
+        }
     }
     note_hot(&written);
     let mut j = journal_mut();
@@ -563,16 +575,44 @@ fn ask_rest(ranges: &[(usize, usize)]) {
     // askings a frame with the switch on, as without it). They are asked
     // here, once; what is not write-watched stays with `writes`.
     let mut written = Vec::new();
-    for &(start, end) in ranges {
-        if start >= end || published(start, end) {
-            continue;
+    if ask_wide() {
+        // Those to ask, then the askings on the kept threads too ([`wide_ask`]). Two that overlap are both
+        // asked: the second finds fewer pages written, and the two answers together are what one would be.
+        let mut alone: Vec<(usize, usize)> = Vec::new();
+        for &(start, end) in ranges {
+            if start >= end || published(start, end) {
+                continue;
+            }
+            let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+            if !ahead.iter().chain(alone.iter()).any(|&(a, b)| a <= first && last <= b) {
+                alone.push((first, last));
+            }
         }
-        let (first, last) = (start / PAGE, end.div_ceil(PAGE));
-        if !ahead.iter().any(|&(a, b)| a <= first && last <= b)
-            && let Some(pages) = kernel_written(first, last)
-        {
-            written.extend(pages);
-            ahead.push((first, last));
+        if alone.len() >= ASK_WIDE_FEW {
+            let groups = (0..alone.len()).map(|i| (i, i + 1)).collect();
+            let (asked, got) = wide_ask(std::sync::Arc::new(alone), groups);
+            ahead.extend(asked);
+            written = got;
+        } else {
+            for (first, last) in alone {
+                if let Some(pages) = kernel_written(first, last) {
+                    written.extend(pages);
+                    ahead.push((first, last));
+                }
+            }
+        }
+    } else {
+        for &(start, end) in ranges {
+            if start >= end || published(start, end) {
+                continue;
+            }
+            let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+            if !ahead.iter().any(|&(a, b)| a <= first && last <= b)
+                && let Some(pages) = kernel_written(first, last)
+            {
+                written.extend(pages);
+                ahead.push((first, last));
+            }
         }
     }
     note_hot(&written);
@@ -630,6 +670,48 @@ fn elsewhere(at: usize, len: usize) -> Vec<(usize, Vec<usize>)> {
         return Vec::new();
     }
     crate::inplace::shown_elsewhere(at / BLOCK * BLOCK, at.saturating_add(len))
+}
+
+/// Whether a submission's kernel askings are spread over the kept threads ([`crate::shadow::wide_each`]):
+/// `VICTORY_ASK_WIDE=1`; off unless asked for.
+fn ask_wide() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_ASK_WIDE").is_some_and(|v| v == "1"))
+}
+
+/// Below this many askings they stay on the asking thread.
+const ASK_WIDE_FEW: usize = 4;
+
+/// The askings of `groups` (runs of `pieces`, as [`ask_run`] takes them, or a lone range each: `(i, i + 1)`)
+/// on the kept threads and this one: what was asked, and the pages found written. A lone range is asked
+/// alone (where [`ask_run`] leaves a run of one to [`writes`]).
+fn wide_ask(pieces: std::sync::Arc<Vec<(usize, usize)>>, groups: Vec<(usize, usize)>) -> (Vec<(usize, usize)>, Vec<(usize, u16)>) {
+    type Found = (Vec<(usize, usize)>, Vec<(usize, u16)>);
+    let found: std::sync::Arc<Mutex<Found>> = std::sync::Arc::new(Mutex::new((Vec::new(), Vec::new())));
+    let groups = std::sync::Arc::new(groups);
+    let lone = groups.iter().all(|&(i, k)| k == i + 1);
+    {
+        let (found, groups, pieces) = (found.clone(), groups.clone(), pieces.clone());
+        crate::shadow::wide_each(groups.len(), move |g| {
+            let (i, k) = groups[g];
+            let (mut asked, mut written) = (Vec::new(), Vec::new());
+            if lone {
+                let (first, last) = pieces[i];
+                if let Some(pages) = kernel_written(first, last) {
+                    written = pages;
+                    asked.push((first, last));
+                }
+            } else {
+                ask_run(&pieces[i..k], &mut asked, &mut written);
+            }
+            if !asked.is_empty() {
+                let mut f = found.lock().unwrap_or_else(|e| e.into_inner());
+                f.0.extend(asked);
+                f.1.extend(written);
+            }
+        });
+    }
+    std::mem::take(&mut *found.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// One kernel asking for `pieces` (page ranges in order); by halves if it
