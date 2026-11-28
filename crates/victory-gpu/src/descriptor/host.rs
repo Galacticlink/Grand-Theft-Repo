@@ -418,7 +418,12 @@ fn neutral() -> Option<&'static ID3D12Resource> {
             // SAFETY: the buffer's mapping; plain creation and recording,
             // waited for before what it names goes.
             unsafe {
-                std::ptr::write_bytes(data, 0x80, 256);
+                // Grey, with alpha just under a half (RAZDA4A-XEN 75333d7b): leaves and
+                // other cut-out cards discard while their texture streams in, instead of
+                // showing as solid grey quads (and their shadows as blocks).
+                for pixel in std::slice::from_raw_parts_mut(data, 256).chunks_exact_mut(4) {
+                    pixel.copy_from_slice(&[0x80, 0x80, 0x80, 0x7f]);
+                }
                 let mut made: Option<ID3D12Resource> = None;
                 device
                     .CreateCommittedResource(
@@ -728,12 +733,20 @@ impl Spans {
             return Vec::new();
         }
         let rule = self.rule;
-        // The spans the view cannot be there with.
+        // The spans the view cannot be there with. Two textures clash only if
+        // their bytes overlap and one starts inside the other's first bytes
+        // (`min(HEAD, len)`): small textures packed side by side (256-byte
+        // aligned) no longer make each other stale, over and over (RAZDA4A-XEN
+        // 75333d7b: foliage and props flickering).
+        let new_head = HEAD.min(end - start);
         let clashing: Vec<u64> = match rule {
             Rule::Start => self
                 .by_start
-                .range(start.saturating_sub(HEAD - 1)..start.saturating_add(HEAD))
-                .map(|(at, _)| *at)
+                .range(start.saturating_sub(HEAD - 1)..start.saturating_add(new_head))
+                .filter(|&(&at, &(old_end, _))| {
+                    at < end && start < old_end && (at >= start || start < at.saturating_add(HEAD.min(old_end - at)))
+                })
+                .map(|(&at, _)| at)
                 .collect(),
             Rule::Overlap | Rule::Never => self.overlapping(start, end),
         };
@@ -791,7 +804,8 @@ impl Spans {
     /// The first span that starts inside `[start, end)` past the first
     /// [`HEAD`] bytes of it.
     fn next_start(&self, start: u64, end: u64) -> Option<u64> {
-        self.by_start.range(start.saturating_add(HEAD)..end).next().map(|(at, _)| *at)
+        let head = HEAD.min(end.saturating_sub(start));
+        self.by_start.range(start.saturating_add(head)..end).next().map(|(at, _)| *at)
     }
 
     /// The slots that hold a view of the texture at `start`.
@@ -3077,6 +3091,7 @@ impl HostHeap {
         }
         let mut flipped = 0;
         let mut late_flipped = 0;
+        let mut requeue: Vec<u32> = Vec::new();
         for f in ready {
             let _made = self.made.lock(f.index);
             let Some(shown) = self.made.get(f.index) else {
@@ -3102,10 +3117,17 @@ impl HostHeap {
                 let len = crate::resource::placed_bytes(resource).unwrap_or(1);
                 if crate::texture::mapped_bytes(address as *const u8, len as usize) == 0 {
                     LATE[4].fetch_add(1, Relaxed);
+                    // Looked at again (RAZDA4A-XEN 75333d7b), not left on the neutral texture.
+                    requeue.push(f.index);
                     continue;
                 }
             }
-            if let Some(kept) = make(&view, self.at(f.index)) {
+            let made = make(&view, self.at(f.index));
+            if made.is_none() {
+                // Its host copy went before the flip: uploaded again, not left neutral.
+                requeue.push(f.index);
+            }
+            if let Some(kept) = made {
                 #[cfg(feature = "diagnostics")]
                 note_before(f.index, shown, if f.late.is_some() { "shown after its upload" } else { "flip" });
                 self.put(f.index);
@@ -3135,6 +3157,13 @@ impl HostHeap {
                 } else {
                     flipped += 1;
                 }
+            }
+        }
+        if !requeue.is_empty() {
+            let frame = crate::frame::current();
+            let mut textures = self.queue(super::queue_site::MADE_DUE);
+            for slot in requeue {
+                textures.changed(slot, frame, frame + 1);
             }
         }
         FLIPPED[0].fetch_add(flipped as u64, Relaxed);
