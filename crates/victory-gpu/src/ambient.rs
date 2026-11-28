@@ -132,10 +132,46 @@ fn set() -> Set {
     *SET.get_or_init(|| parse(&std::env::var("VICTORY_AMBIENT").unwrap_or_default()))
 }
 
-/// Whether a stand-in is on (for the diffuse light or for reflections):
-/// set, and the title's rays find nothing.
-pub(crate) fn on() -> bool {
-    (set() != Set::Off || specular().is_some()) && !crate::pipeline::builder_runs()
+/// Whether a stand-in runs after the title's program in `role`: set, and
+/// the title's rays find nothing; with the ray-tracing structures built
+/// (`crate::pipeline::builder_runs`) only the bound on reflections that
+/// found nothing ([`rt_bound`]) and the keep it needs.
+pub(crate) fn on(role: Role) -> bool {
+    if crate::pipeline::builder_runs() {
+        return rt_bound() > 0.0 && matches!(role, Role::Radiance | Role::Miss);
+    }
+    set() != Set::Off || specular().is_some()
+}
+
+/// With ray tracing on, rays that find nothing still take the sky's light
+/// (10 to 30 against 0.01 to 0.1 for a room): where the structures lack
+/// what is there (people, whose structures are rebuilt every frame, and
+/// what the builder has not placed yet) eyes, mirrors and glass glow with
+/// the sky indoors (play session 2026-11-28: "eyes still have that alien
+/// glow", a mirror showing a sky). After the miss program every
+/// reflection is made no brighter than `bound` times the light around
+/// (the larger of the estimate along the reflected direction and the
+/// screen's slow mean): hits keep their light, and outdoors, where the
+/// light around is the sky's, so do misses.
+/// `VICTORY_RT_SPECULAR_BOUND=<multiple>`, 4 if not set; 0: off.
+fn rt_bound() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let set = std::env::var("VICTORY_RT_SPECULAR_BOUND").unwrap_or_default();
+        match set.trim() {
+            "" => 4.0,
+            v => v.parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0),
+        }
+    })
+}
+
+/// Whether the miss program's layer (its first root constant) is one the
+/// stand-in runs after: the opaque one; the alpha one (glass, foam, water)
+/// only with `VICTORY_AMBIENT_SPECULAR_ALPHA=1` (the depth there is of what
+/// lies behind; water is left as the title has it).
+pub(crate) fn miss_layer(layer: u32) -> bool {
+    layer == MISS_OPAQUE
+        || (layer == MISS_ALPHA && std::env::var("VICTORY_AMBIENT_SPECULAR_ALPHA").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// `VICTORY_AMBIENT_SPECULAR=<share>[,<sky>]`: reflections whose rays found
@@ -383,6 +419,13 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
     float3 was = reflected[at.xy];
     was = any(isnan(was)) || any(isinf(was)) ? 0.0 : max(was, 0.0);
     float has = dot(was, LUMA);
+    // Under ray tracing: no brighter than -constant times the light around.
+    if (constant < 0.0) {
+        float around = max(dot(found, LUMA), dot(max(cells[CELLS].rgb, 0.0), LUMA));
+        float most = -constant * around;
+        if (has > most && !isnan(most) && !isinf(most)) reflected[at.xy] = was * (most / has);
+        return;
+    }
     was *= min(1.0, dot(found, LUMA) / max(has, 1e-6));
     reflected[at.xy] = lerp(found, was, constant);
 }
@@ -685,7 +728,11 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     };
     // The share of the estimate, and the constant (for reflections: the
     // share of the title's sky kept); the keep runs for either stand-in.
+    let rt = crate::pipeline::builder_runs();
     let (level, constant) = match (role, set(), specular()) {
+        // The bound under ray tracing: a negative constant.
+        (Role::Miss, _, _) if rt => (1.0, -rt_bound()),
+        (Role::Radiance, _, _) if rt => (0.0, 0.0),
         (Role::Miss, _, Some(s)) => (s.share, s.sky),
         (Role::Miss, _, None) => return false,
         (Role::Radiance, Set::Off, Some(_)) => (0.0, 0.0),
