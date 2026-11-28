@@ -106,6 +106,9 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_CARD_BUFFERS_MIN_KB", label: "CARD COMPARES FROM KB", values: &[("64", "64"), ("1024", "1024")], live: false },
     Item { page: 5, var: "VICTORY_CARD_CPU_HEAP", label: "PAGEABLE COPIES (LESS RAM)", values: &[("1", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_WINDOW_KB", label: "MEMORY WINDOW SIZE (LESS RAM)", values: &[("1024", "1 MB"), ("4096", "4 MB (OLD)"), ("256", "256 KB (SLOWER)")], live: false },
+    // Julio (11/29, RAM): VIctyx's shared prelude pool (they measured about 2 GB less private memory).
+    Item { page: 5, var: "VICTORY_PRELUDE_POOL", label: "SHARED PRELUDES (LESS RAM)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
+    Item { page: 5, var: "VICTORY_CARD_WINDOWS_MB", label: "CARD ROOM FOR WINDOWS", values: &[("", "AUTO (1 GB)"), ("2048", "2 GB"), ("3072", "3 GB"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_INPLACE", label: "GAME MEMORY IN PLACE (LESS RAM)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 5, var: "VICTORY_RESIDENCY_HIGH", label: "KEEP TARGETS ON CARD", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 5, var: "VICTORY_ROOM_REAL", label: "TEXTURE ROOM GUARD", values: &[("", "ON"), ("0", "OFF")], live: false },

@@ -1455,6 +1455,95 @@ fn fresh_open() -> bool {
 /// after all (submitted again without a reset, or recorded into before it).
 static FRESH_OPEN: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
+/// Whether host lists' preludes come from one shared pool
+/// (`VICTORY_PRELUDE_POOL=1`; off by default. From skornuta/victory-fork's
+/// memory stack, 4b8ff9e9).
+///
+/// A prelude runs in one submission only: the transitions, twin copies and
+/// uploads its list needs before it, recorded again at each submission of
+/// the list. Each host list keeps a prelude of its own (an allocator and a
+/// list) for as long as it lives: 1,210 of them on the boat here, and
+/// skornuta measured about 0.85 MB for an allocator whose list recorded
+/// anything, however little. With the switch a prelude is taken from the
+/// pool when a submission records one, and goes back to it once that
+/// submission has passed its fence ([`prelude_pool_sent`]); idle ones past
+/// [`PRELUDE_POOL_IDLE`] are let go.
+pub(crate) fn prelude_pool() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PRELUDE_POOL").is_some_and(|v| v == "1"))
+}
+
+/// The most idle preludes the pool keeps.
+const PRELUDE_POOL_IDLE: usize = 64;
+
+/// A prelude of the pool: allocator, list, and the fence value of the
+/// submission that last ran it (0: never sent; `u64::MAX`: recorded for the
+/// submission being made, not sent yet).
+struct Pooled(ID3D12CommandAllocator, ID3D12GraphicsCommandList, u64);
+
+// SAFETY: D3D12 objects are free-threaded; one is recorded by the thread
+// that took it out of the pool.
+unsafe impl Send for Pooled {}
+
+static PRELUDE_POOL: Mutex<Vec<Pooled>> = Mutex::new(Vec::new());
+
+/// Preludes of the pool alive, and made so far.
+pub(crate) static PRELUDE_POOL_STATS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// A prelude of the pool whose last submission has run, or a new one:
+/// taken out of the pool until recorded. Whether it is new.
+fn take_prelude() -> (ID3D12CommandAllocator, ID3D12GraphicsCommandList, bool) {
+    // SAFETY: our fence.
+    let completed = host().map_or(0, |h| unsafe { h.fence.GetCompletedValue() });
+    {
+        let mut pool = PRELUDE_POOL.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = pool.iter().position(|p| p.2 != u64::MAX && p.2 <= completed) {
+            let Pooled(allocator, list, _) = pool.swap_remove(at);
+            return (allocator, list, false);
+        }
+    }
+    let Some((allocator, list)) = host().and_then(|h| h.make_prelude()) else {
+        fail(format_args!("no host list for a state prelude (VICTORY_PRELUDE_POOL=1)"));
+    };
+    PRELUDE_POOL_STATS[0].fetch_add(1, Ordering::Relaxed);
+    PRELUDE_POOL_STATS[1].fetch_add(1, Ordering::Relaxed);
+    (allocator, list, true)
+}
+
+/// After a submission is sent, `fence` the value signalled behind the last
+/// of its lists: the preludes recorded for it run under that value; idle
+/// ones past [`PRELUDE_POOL_IDLE`] are let go (their submissions have run).
+pub(crate) fn prelude_pool_sent(fence: u64) {
+    if !prelude_pool() {
+        return;
+    }
+    // SAFETY: our fence.
+    let completed = host().map_or(0, |h| unsafe { h.fence.GetCompletedValue() });
+    let gone = {
+        let mut pool = PRELUDE_POOL.lock().unwrap_or_else(|e| e.into_inner());
+        for p in pool.iter_mut().filter(|p| p.2 == u64::MAX) {
+            p.2 = fence;
+        }
+        let idle = pool.iter().filter(|p| p.2 <= completed).count();
+        let mut extra = idle.saturating_sub(PRELUDE_POOL_IDLE);
+        let mut gone = Vec::new();
+        let mut i = 0;
+        while extra > 0 && i < pool.len() {
+            if pool[i].2 <= completed {
+                gone.push(pool.swap_remove(i));
+                extra -= 1;
+            } else {
+                i += 1;
+            }
+        }
+        gone
+    };
+    PRELUDE_POOL_STATS[0].fetch_sub(gone.len() as u64, Ordering::Relaxed);
+    // Let go outside the lock; their submissions have run.
+    drop(gone);
+}
+
+
 /// [`FRESH_OPEN`], for the frame-rate line.
 fn fresh_open_line(frames: f64) {
     let [open, kept, closed] = [0, 1, 2].map(|i| FRESH_OPEN[i].swap(0, Ordering::Relaxed) as f64 / frames);
@@ -6273,6 +6362,7 @@ impl Host {
             awake::sent(&self.device);
             #[cfg(feature = "diagnostics")]
             crate::timeline::sent(sending, *submitted, stamp, two_queues::title_kind() == Some(two_queues::COMPUTE));
+            prelude_pool_sent(*submitted);
             self.card_sent();
             stage.next("submit: noting what is in the air");
             if let Err(e) = signalled {
@@ -6366,6 +6456,9 @@ impl Host {
             }
             let _ = (i, started);
         }
+        // (Each group was waited for: the pool's preludes of this submission
+        // are idle again.)
+        prelude_pool_sent(*submitted);
         let _ = &firsts;
         FINISHED.store(this_submission, Ordering::Release);
         bury(this_submission);
@@ -7400,17 +7493,12 @@ impl HostList {
         if barriers.is_empty() && syncs.is_empty() && uploads.is_empty() {
             return None;
         }
-        let Some((allocator, list)) = self
-            .prelude
-            .get_or_init(|| host().and_then(|h| h.make_prelude()))
-            .as_ref()
-        else {
-            fail(format_args!("no host list for a state prelude"));
-        };
-        // SAFETY: the prelude is not executing (every submission is waited
+        // SAFETY (for both kinds of prelude below): the allocator's last list
+        // has run (a pooled one's submission passed its fence; a list's own
+        // one ran before the list's reset, and every submission is waited
         // for); the textures are live.
-        let recorded = unsafe {
-            allocator.Reset().and_then(|()| {
+        let record = |allocator: &ID3D12CommandAllocator, list: &ID3D12GraphicsCommandList, fresh: bool| unsafe {
+            (if fresh { Ok(()) } else { allocator.Reset() }).and_then(|()| {
                 list.Reset(allocator, None)?;
                 if !aliasing.is_empty() {
                     list.ResourceBarrier(&aliasing);
@@ -7430,7 +7518,25 @@ impl HostList {
                 list.Close()
             })
         };
-        if let Err(e) = recorded {
+        // With `VICTORY_PRELUDE_POOL=1`: a prelude of the shared pool, given
+        // back when this submission has run ([`prelude_pool`]).
+        if prelude_pool() {
+            let (allocator, list, made) = take_prelude();
+            if let Err(e) = record(&allocator, &list, made) {
+                fail(format_args!("a host state prelude did not record ({e})"));
+            }
+            let out = list.cast().ok();
+            PRELUDE_POOL.lock().unwrap_or_else(|e| e.into_inner()).push(Pooled(allocator, list, u64::MAX));
+            return out;
+        }
+        let Some((allocator, list)) = self
+            .prelude
+            .get_or_init(|| host().and_then(|h| h.make_prelude()))
+            .as_ref()
+        else {
+            fail(format_args!("no host list for a state prelude"));
+        };
+        if let Err(e) = record(allocator, list, false) {
             fail(format_args!("a host state prelude did not record ({e})"));
         }
         list.cast().ok()
