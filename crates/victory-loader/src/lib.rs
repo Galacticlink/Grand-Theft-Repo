@@ -23,6 +23,7 @@
 
 #[cfg(windows)]
 mod console_insn;
+#[cfg(windows)]
 mod crash;
 /// The title's own detail settings (from ToLIManl/VIctory-Hydra, GPL-3.0).
 pub mod engine;
@@ -31,6 +32,7 @@ pub mod frame_rate;
 /// Byte-verified patches of the title's image (from ToLIManl/VIctory-Hydra, GPL-3.0).
 pub mod patch;
 pub mod prepare;
+#[cfg(any(windows, test))]
 pub(crate) mod publish;
 pub mod resolve;
 #[cfg(windows)]
