@@ -19,6 +19,8 @@
 mod ambient;
 #[cfg(windows)]
 mod vrs;
+#[cfg(windows)]
+mod mirror;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod capture;
 #[cfg(windows)]
