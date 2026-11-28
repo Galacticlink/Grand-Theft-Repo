@@ -2429,11 +2429,11 @@ fn keeps_under_pressure() -> bool {
 
 /// Drops spare scratch chunks kept idle when host memory is pressured (down
 /// to [`SPARE_MOST`] with [`keeps_under_pressure`]).
-fn trim_spare_chunks() {
+fn trim_spare_chunks() -> u64 {
     let freed: Vec<(Chunk, u64)> = {
         let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
         if spare.kept.is_empty() {
-            return;
+            return 0;
         }
         if !keeps_under_pressure() {
             spare.bytes = 0;
@@ -2456,6 +2456,36 @@ fn trim_spare_chunks() {
     ALIVE[3].fetch_sub(count, Ordering::Relaxed);
     ALIVE[4].fetch_sub(bytes, Ordering::Relaxed);
     drop(freed);
+    bytes
+}
+
+/// Every spare no list holds, whatever [`keeps_under_pressure`] would keep:
+/// the scratch chunks and the kept copy sources. For a refused commit of
+/// title memory (`xmem`'s commit) or upload buffer: they hold committed
+/// pages Windows can give again (VIctory-NVIDIA b03c8817d / d8ae70b31, for
+/// 16 GB PCs). The bytes freed.
+pub fn free_all_spares() -> u64 {
+    let chunks: Vec<(Chunk, u64)> = {
+        let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
+        spare.bytes = 0;
+        std::mem::take(&mut spare.kept)
+    };
+    let count = chunks.len() as u64;
+    let mut bytes: u64 = chunks.iter().map(|(_, s)| *s).sum();
+    ALIVE[1].fetch_sub(count, Ordering::Relaxed);
+    ALIVE[2].fetch_sub(bytes, Ordering::Relaxed);
+    ALIVE[3].fetch_sub(count, Ordering::Relaxed);
+    ALIVE[4].fetch_sub(bytes, Ordering::Relaxed);
+    drop(chunks);
+    let mut uploads = Vec::new();
+    for spare in &UPLOAD_SPARE {
+        let mut spare = spare.lock().unwrap_or_else(|e| e.into_inner());
+        bytes += spare.bytes;
+        spare.bytes = 0;
+        uploads.append(&mut spare.kept);
+    }
+    drop(uploads);
+    bytes
 }
 
 /// What the host keeps for copies in the card's own memory

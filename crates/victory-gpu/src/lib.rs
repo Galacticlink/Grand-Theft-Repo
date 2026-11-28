@@ -111,6 +111,10 @@ mod texback;
 
 #[cfg(windows)]
 pub use host::on_failure;
+/// Frees every spare upload buffer no list holds, for a refused commit of
+/// memory; the bytes freed.
+#[cfg(windows)]
+pub use host::free_all_spares;
 
 /// Whether `switch` is on now, if it is one of those `VICTORY_AB` turns on and
 /// off while the title runs (`ab`).
