@@ -2724,7 +2724,7 @@ struct CardPlan {
     /// With [`upcheck`]: the look at what it sent up.
     looks: Option<upcheck::Looks>,
     /// With [`send`]: the memory its sends come from.
-    sends: Option<send::Memory>,
+    sends: Vec<send::Memory>,
     /// Per-shadow backups held until the GPU finishes a submission whose packed upload failed.
     _fallback_uploads: Vec<ID3D12Resource>,
 }
@@ -5038,7 +5038,7 @@ impl Host {
             lists: used,
             sent_as,
             looks,
-            sends: own.map(send::Own::memory),
+            sends: own.map(send::Own::memories).unwrap_or_default(),
             _fallback_uploads: fallback_uploads,
         };
         // Each byte once, as the copy-back joins the declared ranges. The
@@ -5184,9 +5184,7 @@ impl Host {
         if let Some(looks) = plan.looks {
             looks.read();
         }
-        if let Some(memory) = plan.sends {
-            send::give_back(memory);
-        }
+        plan.sends.into_iter().for_each(send::give_back);
         let mut work = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner());
         let Some(work) = work.as_mut() else {
             return;

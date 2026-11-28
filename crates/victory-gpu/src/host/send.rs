@@ -174,16 +174,35 @@ pub(super) fn give_back(memory: Memory) {
 pub(super) static STATS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 /// One copy's sends: ranges copied (offset in the copy, in the memory,
-/// bytes), and its pairs (where in the memory, how many).
+/// bytes), and its pairs (where in the memory, how many); and which of the
+/// submission's memories they are in ([`Own`]).
 struct Copy {
     runs: Vec<(usize, u64, usize)>,
     pairs: (u64, u32),
+    memory: usize,
 }
 
-/// Where a submission's bytes are taken to.
+/// Where a submission's bytes are taken to: one memory, or several of at
+/// most [`part_most`] bytes each (a copy's sends lie in one of them).
 pub(super) struct Own {
-    memory: Memory,
+    memories: Vec<Memory>,
     copies: Vec<Copy>,
+}
+
+/// The most bytes one memory of a submission's sends holds, unless one
+/// copy alone sends more (`VICTORY_SEND_PART_MB`, 512 by default).
+///
+/// A submission's sends went into one upload buffer, as large as their sum
+/// rounded up to a power of two. Loading the 70 % save with windows of
+/// title memory on the card (`VICTORY_CARD_WINDOWS_MB`), one submission had
+/// more than 2 GiB to send: the buffer asked for was 4 GiB, and the driver
+/// ended the device on it (runs city-mem, city-mem-fast: "an internal
+/// issue", 60 s in, both times).
+fn part_most() -> u64 {
+    static MOST: OnceLock<u64> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        std::env::var("VICTORY_SEND_PART_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|&mb| mb > 0).unwrap_or(512) << 20
+    })
 }
 
 /// Runs whose pairs are one piece of work.
@@ -196,26 +215,50 @@ pub(super) fn take(host: &Host, dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, us
     // Runs of whole words of the copy: only those are pairs. (A byte beside
     // them in a word may be the card's.)
     let short = |&(a, b): &(usize, usize)| short(a, b - a);
+    // Where each copy's sends lie: in the memory being filled, or in the
+    // next one when they would take it past `part_most` (a copy alone may).
+    let most = part_most();
     let mut at = 0u64;
+    let mut sizes: Vec<u64> = Vec::new();
     let mut copies = Vec::with_capacity(dirty.len());
     for (_, ranges) in dirty {
+        let bytes: u64 = ranges.iter().filter(|r| !short(r)).map(|r| ((r.1 - r.0) as u64).next_multiple_of(16)).sum();
+        let words: usize = ranges.iter().filter(|r| short(r)).map(|r| (r.1 - r.0) / 4).sum();
+        let size = bytes + (words as u64 * 8).next_multiple_of(16);
+        if at != 0 && at + size > most {
+            sizes.push(at);
+            at = 0;
+        }
         let mut runs = Vec::new();
         for &(a, b) in ranges.iter().filter(|r| !short(r)) {
             runs.push((a, at, b - a));
             at += ((b - a) as u64).next_multiple_of(16);
         }
-        let words: usize = ranges.iter().filter(|r| short(r)).map(|r| (r.1 - r.0) / 4).sum();
-        copies.push(Copy { runs, pairs: (at, words as u32) });
+        copies.push(Copy { runs, pairs: (at, words as u32), memory: sizes.len() });
         at += (words as u64 * 8).next_multiple_of(16);
     }
-    if at == 0 {
+    if at != 0 {
+        sizes.push(at);
+    }
+    if sizes.is_empty() {
         return None;
     }
-    let memory = memory(host, at)?;
+    let mut memories: Vec<Memory> = Vec::with_capacity(sizes.len());
+    for &size in &sizes {
+        match memory(host, size) {
+            Some(memory) => memories.push(memory),
+            None => {
+                // None of it then: the caller sends as without these.
+                memories.into_iter().for_each(give_back);
+                return None;
+            }
+        }
+    }
     let mut moves: Vec<(usize, usize, usize)> = Vec::new();
     let mut work: Vec<(usize, &[(usize, usize)], usize)> = Vec::new();
     for ((shadow, ranges), copy) in dirty.iter().zip(&copies) {
         let from = shadow.card_data() as usize;
+        let memory = &memories[copy.memory];
         moves.extend(copy.runs.iter().map(|&(a, to, n)| (from + a, memory.data + to as usize, n)));
         // (80,000 runs of some words a frame: in pieces of work.)
         let mut to = memory.data + copy.pairs.0 as usize;
@@ -250,7 +293,7 @@ pub(super) fn take(host: &Host, dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, us
     STATS[2].fetch_add(copies.iter().map(|c| u64::from(c.pairs.1)).sum(), Ordering::Relaxed);
     crate::shadow::copy_all(moves);
     STATS[3].fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
-    Some(Own { memory, copies })
+    Some(Own { memories, copies })
 }
 
 impl Own {
@@ -267,6 +310,7 @@ impl Own {
         dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, usize)>)],
         looked: impl Fn(&Shadow) -> bool,
     ) {
+        let source = |copy: &Copy| &self.memories[copy.memory].buffer;
         let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         let dest = D3D12_RESOURCE_STATE_COPY_DEST;
@@ -274,7 +318,7 @@ impl Own {
         for ((shadow, _), copy) in dirty.iter().zip(&self.copies) {
             for &(a, from, n) in &copy.runs {
                 // SAFETY: the caller's; live buffers, ranges inside them.
-                unsafe { list.CopyBufferRegion(&shadow.buffer, a as u64, &self.memory.buffer, from, n as u64) };
+                unsafe { list.CopyBufferRegion(&shadow.buffer, a as u64, source(copy), from, n as u64) };
             }
             let mut state = (looked(shadow) || !copy.runs.is_empty()).then_some(dest);
             if copy.pairs.1 > 0 {
@@ -301,8 +345,8 @@ impl Own {
             {
                 list.SetComputeRootSignature(&pass.root);
                 list.SetPipelineState(&pass.pso);
-                list.SetComputeRootShaderResourceView(1, self.memory.buffer.GetGPUVirtualAddress());
                 for ((shadow, _), copy) in dirty.iter().zip(&self.copies).filter(|(_, c)| c.pairs.1 > 0) {
+                    list.SetComputeRootShaderResourceView(1, source(copy).GetGPUVirtualAddress());
                     list.SetComputeRootUnorderedAccessView(2, shadow.buffer.GetGPUVirtualAddress());
                     const MOST: u32 = 64 * D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
                     let (at, words) = copy.pairs;
@@ -322,8 +366,8 @@ impl Own {
         }
     }
 
-    /// The memory, to be kept until the submission has run.
-    pub(super) fn memory(self) -> Memory {
-        self.memory
+    /// The memories, to be kept until the submission has run.
+    pub(super) fn memories(self) -> Vec<Memory> {
+        self.memories
     }
 }
