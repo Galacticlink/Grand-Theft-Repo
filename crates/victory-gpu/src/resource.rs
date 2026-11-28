@@ -3008,6 +3008,10 @@ fn slot_evict(memory: Option<[u64; 4]>) {
     const IDLE_MS: u64 = 4_000;
     const IDLE_FRAMES: u64 = 4;
     const PROTECT_MS: u64 = 30_000;
+    // A texture shaders pick by index goes only when no shader read any of
+    // its slots for this long (`crate::sampled`'s marks come back every
+    // 30 frames or so).
+    const MARKS_IDLE_MS: u64 = 15_000;
     const MOST_A_PASS: u64 = 768 << 20;
     static RING: std::sync::Mutex<std::collections::VecDeque<(u64, u64)>> =
         std::sync::Mutex::new(std::collections::VecDeque::new());
@@ -3029,8 +3033,11 @@ fn slot_evict(memory: Option<[u64; 4]>) {
             ring.pop_front();
         }
         let at = now_ms.saturating_sub(IDLE_MS);
-        ring.iter().rev().find(|&&(_, ms)| ms <= at).map(|&(f, _)| f)
+        let marks_at = now_ms.saturating_sub(MARKS_IDLE_MS);
+        let find = |at: u64| ring.iter().rev().find(|&&(_, ms)| ms <= at).map(|&(f, _)| f);
+        (find(at), find(marks_at))
     };
+    let (cutoff, marks_cutoff) = cutoff;
     let Some([budget, used, ..]) = memory else {
         return;
     };
@@ -3081,7 +3088,9 @@ fn slot_evict(memory: Option<[u64; 4]>) {
     if copies.is_empty() {
         return;
     }
-    let slots = crate::descriptor::evictable_slots(&raws, frame, cutoff);
+    // (No marks from that long ago yet: only textures drawn through tables.)
+    let marks_cutoff = marks_cutoff.unwrap_or(u64::MAX);
+    let slots = crate::descriptor::evictable_slots(&raws, frame, cutoff, marks_cutoff);
     copies.retain(|&(at, ..)| slots.contains_key(&at));
     copies.sort_by_key(|&(_, used, _)| used);
     let (mut went, mut bytes, mut sum) = (0u64, 0u64, 0u64);

@@ -1592,10 +1592,15 @@ pub(crate) fn evictable_slots(
     raws: &std::collections::HashMap<usize, usize>,
     frame: u64,
     cutoff: u64,
-) -> std::collections::HashMap<usize, Vec<(usize, u32)>> {
+    marks_cutoff: u64,
+) -> std::collections::HashMap<usize, Vec<(usize, u32, bool)>> {
     let set: std::collections::HashSet<usize> = raws.keys().copied().collect();
-    let mut by_texture: std::collections::HashMap<usize, Vec<(usize, u32)>> = std::collections::HashMap::new();
+    let mut by_texture: std::collections::HashMap<usize, Vec<(usize, u32, bool)>> = std::collections::HashMap::new();
     let mut blocked = std::collections::HashSet::new();
+    // With the shaders' marks (`crate::sampled`, `VICTORY_SAMPLED_EVICT`): a
+    // slot shaders pick by index that none of them read since `marks_cutoff`
+    // may go too; one they read, or any without marks, keeps its texture.
+    let marks = crate::sampled::evict_on() && marks_cutoff != u64::MAX;
     {
         // (The heaps stay while the lock is held.)
         let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
@@ -1604,9 +1609,10 @@ pub(crate) fn evictable_slots(
             let Some(Some(host)) = unsafe { &*(at as *const Heap) }.host.get() else {
                 continue;
             };
-            for (index, raw, ok, lately) in host.slots_showing(&set, frame, cutoff) {
-                if ok && !lately {
-                    by_texture.entry(raw).or_default().push((at, index));
+            for (index, raw, ok, lately, indexed) in host.slots_showing(&set, frame, cutoff) {
+                let cold = indexed && marks && crate::sampled::sampled_since(index, marks_cutoff) == Some(false);
+                if (ok && !lately) || cold {
+                    by_texture.entry(raw).or_default().push((at, index, indexed));
                 } else {
                     blocked.insert(raw);
                 }
@@ -1625,9 +1631,9 @@ pub(crate) fn evictable_slots(
 /// is ([`make_waiting`]) or by the draw that reads them through a table.
 /// Returns how many were put back. Called before the host copy is let go.
 #[cfg(windows)]
-pub(crate) fn evict_slots(resource: usize, slots: &[(usize, u32)]) -> u64 {
+pub(crate) fn evict_slots(resource: usize, slots: &[(usize, u32, bool)]) -> u64 {
     let mut n = 0;
-    for &(at, index) in slots {
+    for &(at, index, indexed) in slots {
         let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
         if !heaps.iter().any(|&(_, _, h)| h == at) {
             continue;
@@ -1639,6 +1645,10 @@ pub(crate) fn evict_slots(resource: usize, slots: &[(usize, u32)]) -> u64 {
         };
         if host.texture_slot_evicted(index) {
             drop(heaps);
+            if indexed {
+                // Queued again as soon as a shader reads it.
+                crate::sampled::evicted(at, index);
+            }
             let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
             let handles = waiting.entry(resource).or_default();
             if !handles.contains(&handle) {
@@ -1648,6 +1658,22 @@ pub(crate) fn evict_slots(resource: usize, slots: &[(usize, u32)]) -> u64 {
         }
     }
     n
+}
+
+/// Slot `index` of heap `at`, picked by index and put back to its stand-in
+/// by slot eviction, was read by a shader since (`crate::sampled`): queued
+/// again ([`host::HostHeap::texture_slot_sampled_again`]) if the heap is
+/// still there.
+#[cfg(windows)]
+pub(crate) fn sampled_again(at: usize, index: u32) {
+    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+    if !heaps.iter().any(|&(_, _, h)| h == at) {
+        return;
+    }
+    // SAFETY: a registered heap, live while the lock is held.
+    if let Some(Some(host)) = unsafe { &*(at as *const Heap) }.host.get() {
+        host.texture_slot_sampled_again(index);
+    }
 }
 
 /// Makes the host slots that waited for a texture's host copy, for the
