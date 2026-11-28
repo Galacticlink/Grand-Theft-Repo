@@ -1,0 +1,16 @@
+# Library tests of picked-up changes from other forks, on their branch.
+name: Pick tests
+on:
+  push:
+    branches: [bc-try]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Library tests
+        run: cargo test --locked --lib --no-fail-fast -p victory-formats
