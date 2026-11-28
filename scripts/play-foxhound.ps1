@@ -46,6 +46,15 @@ if (Test-Path -LiteralPath $menuFile) {
         if ($line -match '^\s*(VICTORY_[A-Z0-9_]+)\s*=(.*)$') { $menu[$Matches[1]] = $Matches[2].Trim() }
     }
 }
+# Julio's bench runs: the menu's own choices (VICTORY_MENU_RES, VICTORY_MENU_DLSS, ...) can be tried from bench_switches.txt too.
+if ($env:JULIO_BENCH) {
+    $benchMenu = if ($env:JULIO_BENCH_SWITCHES) { $env:JULIO_BENCH_SWITCHES } else { 'D:\Games\GTA6\bench_switches.txt' }
+    if (Test-Path -LiteralPath $benchMenu) {
+        foreach ($line in Get-Content -LiteralPath $benchMenu) {
+            if ($line -match '^\s*(VICTORY_MENU_[A-Z0-9_]+)\s*=(.*)$') { $menu[$Matches[1]] = $Matches[2].Trim() }
+        }
+    }
+}
 $fpsWanted = $Fps
 if ($menu.Contains('VICTORY_MENU_CONSOLE')) { $SeriesS = $menu['VICTORY_MENU_CONSOLE'] -eq 'series-s' }
 if ($menu['VICTORY_MENU_RES'] -in '1440', '1080to1440', '4k') { $Res = $menu['VICTORY_MENU_RES'] }
@@ -91,6 +100,8 @@ $settings = @{
     VICTORY_RECHECK_EVERY = '300'
 }
 $settings.VICTORY_TEXTURE_NO_WAIT = '0'
+# Julio: DLSS's transformer model (K): sharper, less shimmer and flicker than the older default (F1: DLSS MODEL).
+$settings.VICTORY_DLSS_PRESET = 'k'
 # Julio: textures load faster after a scene change: with a backlog of 1,024 slots and more (4,405 were due, the
 # oldest 36 frames late), three times the bytes and the time a pass until it drains (16 ms a pass otherwise).
 $settings.VICTORY_TEXTURE_CATCHUP = '1'

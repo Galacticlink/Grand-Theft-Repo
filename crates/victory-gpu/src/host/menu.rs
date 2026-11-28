@@ -64,7 +64,7 @@ const STAGES: &[(&str, &str)] = &[("2", "2"), ("1", "1"), ("0", "0 OFF")];
 const ITEMS: &[Item] = &[
     Item { page: 0, var: "VICTORY_MENU_DLSS", label: "DLSS", values: &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")], live: false },
     Item { page: 0, var: "VICTORY_MENU_RES", label: "RESOLUTION", values: &[("1440", "2560X1440"), ("4k", "3840X2160 (4K)"), ("1080to1440", "1080P TO 1440P")], live: false },
-    Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("", "DEFAULT"), ("k", "K"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
+    Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("k", "K (SHARP, LESS FLICKER)"), ("", "DRIVER DEFAULT"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
     Item { page: 0, var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
     Item { page: 1, var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
     Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: false },
