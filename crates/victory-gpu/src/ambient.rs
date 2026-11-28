@@ -299,7 +299,13 @@ void mean() {
     for (uint i = 0; i < CELLS; i++) sum += cells[i].rgb;
     float4 was = cells[CELLS];
     float3 now = sum / CELLS;
-    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, follow) : now, 1.0);
+    // A cut to another scene (the light around three times brighter or
+    // darker than the slow mean in one frame): the mean starts over instead
+    // of taking seconds to follow (after edsuuu/VI-BR-PORT 370700b6). A
+    // negative `follow`: no cuts (VICTORY_AMBIENT_CUT=0).
+    float lw = dot(was.rgb, LUMA) + 1e-3, ln = dot(now, LUMA) + 1e-3;
+    bool cut = follow > 0.0 && was.a > 0.0 && (ln > 3.0 * lw || lw > 3.0 * ln);
+    cells[CELLS] = float4(was.a > 0.0 ? lerp(was.rgb, now, cut ? 1.0 : abs(follow)) : now, 1.0);
 }
 #endif
 
@@ -776,7 +782,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     }
     words[6] = views.depth_size[0];
     words[7] = views.depth_size[1];
-    words[8] = 0.04f32.to_bits();
+    // The slow mean's step; negative: it does not start over at a cut.
+    let cut = std::env::var("VICTORY_AMBIENT_CUT").map_or(true, |v| v.trim() != "0");
+    words[8] = if cut { 0.04f32 } else { -0.04f32 }.to_bits();
     words[9] = 4.0f32.to_bits();
     words[10] = air().to_bits();
     words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
