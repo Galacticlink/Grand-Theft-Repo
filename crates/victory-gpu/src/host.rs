@@ -480,10 +480,42 @@ pub(crate) fn retire<T: 'static>(object: T) {
         return;
     }
     RETIREMENTS[1].fetch_add(1, Ordering::Relaxed);
-    RETIRED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push_back((started, Retired::Any(Box::new(object))));
+    insert_retired(&mut RETIRED.lock().unwrap_or_else(|e| e.into_inner()), (started, Retired::Any(Box::new(object))));
+}
+
+/// Keeps [`RETIRED`] in the order of its submission numbers (after Vice-Tay
+/// f948c706): [`bury`] takes from the front while they are done, so one
+/// put in late behind newer ones was hidden behind them (a thread's batch
+/// of [`retire_resource`] gathered over a while), and kept its memory.
+fn insert_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, entry: (u64, Retired)) {
+    if queue.back().is_none_or(|(at, _)| *at <= entry.0) {
+        queue.push_back(entry);
+    } else {
+        let index = queue.partition_point(|(at, _)| *at <= entry.0);
+        queue.insert(index, entry);
+    }
+}
+
+/// [`insert_retired`] for a batch (emptied).
+fn merge_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, batch: &mut Vec<(u64, Retired)>) {
+    if batch.is_empty() {
+        return;
+    }
+    batch.sort_by_key(|(at, _)| *at);
+    let oldest = batch[0].0;
+    if queue.back().is_none_or(|(at, _)| *at <= oldest) {
+        queue.extend(batch.drain(..));
+        return;
+    }
+    let index = queue.partition_point(|(at, _)| *at <= oldest);
+    let mut tail = queue.split_off(index).into_iter().peekable();
+    for entry in batch.drain(..) {
+        while tail.peek().is_some_and(|(at, _)| *at <= entry.0) {
+            queue.push_back(tail.next().expect("peeked"));
+        }
+        queue.push_back(entry);
+    }
+    queue.extend(tail);
 }
 
 /// [`retire`] for a resource.
@@ -504,12 +536,12 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
         if let Ok(mut local) = local.try_borrow_mut() {
             local.0.push((started, Retired::Resource(object.take().expect("taken once"))));
             if local.0.len() >= 64 {
-                RETIRED.lock().unwrap_or_else(|e| e.into_inner()).extend(local.0.drain(..));
+                merge_retired(&mut RETIRED.lock().unwrap_or_else(|e| e.into_inner()), &mut local.0);
             }
         }
     });
     if let Some(object) = object {
-        RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push_back((started, Retired::Resource(object)));
+        insert_retired(&mut RETIRED.lock().unwrap_or_else(|e| e.into_inner()), (started, Retired::Resource(object)));
     }
 }
 
@@ -519,7 +551,7 @@ struct LocalRetired(Vec<(u64, Retired)>);
 impl Drop for LocalRetired {
     fn drop(&mut self) {
         if !self.0.is_empty() {
-            RETIRED.lock().unwrap_or_else(|e| e.into_inner()).extend(self.0.drain(..));
+            merge_retired(&mut RETIRED.lock().unwrap_or_else(|e| e.into_inner()), &mut self.0);
         }
     }
 }
@@ -10754,6 +10786,26 @@ fn pump() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+    }
+}
+
+#[cfg(test)]
+mod retired_order {
+    use super::{Retired, insert_retired, merge_retired};
+
+    /// What is put in late, alone or in a batch, goes in its place by number.
+    #[test]
+    fn retired_stays_in_order() {
+        let item = |at| (at, Retired::Any(Box::new(())));
+        let mut queue = std::collections::VecDeque::new();
+        insert_retired(&mut queue, item(10));
+        insert_retired(&mut queue, item(14));
+        insert_retired(&mut queue, item(9));
+        let mut batch = vec![item(13), item(8), item(12), item(20)];
+        merge_retired(&mut queue, &mut batch);
+        assert!(batch.is_empty());
+        let order: Vec<u64> = queue.iter().map(|(at, _)| *at).collect();
+        assert_eq!(order, [8, 9, 10, 12, 13, 14, 20]);
     }
 }
 
