@@ -6838,15 +6838,6 @@ void main() {
         assert!(unsafe {
             host.device.GetDeviceRemovedReason()
         }.is_ok());
-
-        eprintln!("first:  {first:08x?}");
-        eprintln!("second: {second:08x?}");
-        eprintln!("null:   {null:08x?}");
-
-        eprintln!(
-            "NV03_GPU_SEMANTICS_PASS copy={}",
-            u8::from(copy_enabled)
-        );
     }
 
 
