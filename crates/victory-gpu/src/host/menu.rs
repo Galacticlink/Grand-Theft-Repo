@@ -78,6 +78,7 @@ const ITEMS: &[Item] = &[
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
     // The title's own detail settings (VictoryHydra's engine knobs, victory-loader engine.rs); stock first.
+    Item { page: 3, var: "VICTORY_VRS", label: "SHADING RATE (VRS)", values: &[("", "FULL"), ("soft", "SOFT EDGES (FASTER)"), ("2x2", "HALF (FASTEST, SOFTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOD_SCALE", label: "DETAIL DISTANCE", values: &[("", "STOCK"), ("1.0", "FAR (LESS POP-IN)"), ("0.5", "NEAR (FASTER)"), ("0.35", "NEARER"), ("0.25", "NEAREST (FASTEST)")], live: false },
     Item { page: 3, var: "VICTORY_SMALL_CULL", label: "SMALL FAR OBJECTS", values: &[("", "STOCK"), ("2.0", "FEWER (FASTER)"), ("3.0", "FEWEST (FASTEST)"), ("0.5", "MORE (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_VEHICLE_LOD_BIAS", label: "CAR DETAIL", values: &[("", "STOCK"), ("-1.0", "HIGHER"), ("1.5", "LOWER (FASTER)")], live: false },
