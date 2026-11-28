@@ -74,7 +74,7 @@ const ITEMS: &[Item] = &[
     Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: false },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (DARK BLOCKS)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
-    Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (BROKEN)", values: UNSET_ON, live: false },
+    Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (SLOW)", values: UNSET_ON, live: false },
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: &[("0", "OFF (NO RAINBOW)"), ("1", "ON (FASTER)")], live: false },
