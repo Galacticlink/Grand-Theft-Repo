@@ -896,9 +896,27 @@ pub(crate) fn page_written(at: usize, len: usize) {
     }
     if ranges.len() >= MOST {
         PAGE_WRITES[1].fetch_add(ranges.len() as u64, Relaxed);
-        ranges.clear();
+        compact_texture_changes(&mut ranges, MOST / 2);
     }
     ranges.push((start, end));
+}
+
+/// Keeps every changed byte covered in at most `limit` ranges (Vice-Tay
+/// af7a9ed7): neighbours are joined in pairs, so a pair can take in an
+/// unchanged gap, whose textures are then looked at once more. Dropping the
+/// ranges instead (as before) lost streamed texture updates when a pass
+/// came late: those textures kept their old bytes until their next look.
+fn compact_texture_changes(ranges: &mut Vec<(u64, u64)>, limit: usize) {
+    join(ranges);
+    while ranges.len() > limit.max(1) {
+        let pairs = ranges.len().div_ceil(2);
+        for pair in 0..pairs {
+            let first = 2 * pair;
+            let last = (first + 1).min(ranges.len() - 1);
+            ranges[pair] = (ranges[first].0, ranges[last].1);
+        }
+        ranges.truncate(pairs);
+    }
 }
 
 /// Title memory the runtime mapped, unmapped or is about to write since a
@@ -961,7 +979,7 @@ pub(crate) fn remapped(at: usize, len: usize) {
         // No pass runs (no shader that picks textures by index is bound):
         // the slots there are looked at when they are due, as before.
         STALE[2].fetch_add(ranges.len() as u64, Relaxed);
-        ranges.clear();
+        compact_texture_changes(&mut ranges, MOST / 2);
     }
     ranges.push((start, end));
 }
@@ -2553,12 +2571,9 @@ impl HostHeap {
             let mut kept = BAKE_PAGE_WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
             kept.extend(ranges);
             if kept.len() > 256 {
-                join(&mut kept);
-                const MOST: usize = 1 << 14;
-                if kept.len() > MOST {
-                    let drop_n = kept.len() - MOST;
-                    kept.drain(..drop_n);
-                }
+                // Covered, not dropped: DirectStorage can finish many batches
+                // between two one-shot bakes (Vice-Tay af7a9ed7).
+                compact_texture_changes(&mut kept, 1 << 14);
             }
         }
         made_due
@@ -5656,6 +5671,17 @@ fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn compacted_texture_changes_cover_every_change() {
+        let changes: Vec<(u64, u64)> = (0..50_000u64).map(|i| (i * 24 + (i % 3) * 8, i * 24 + (i % 3) * 8 + 2)).collect();
+        let mut kept = changes.clone();
+        super::compact_texture_changes(&mut kept, 1 << 10);
+        assert!(kept.len() <= 1 << 10);
+        for &(a, b) in &changes {
+            assert!(kept.iter().any(|&(s, e)| s <= a && b <= e), "{a:#x}..{b:#x} not covered");
+        }
+    }
+
     use super::*;
 
     fn rr(size: u64, offset: u64, len: u64) -> (Option<(u64, u32)>, Option<Cut>) {
