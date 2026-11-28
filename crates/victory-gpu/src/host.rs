@@ -4018,7 +4018,7 @@ pub(crate) mod indirects;
 mod font;
 mod menu;
 mod panel;
-mod place;
+pub(crate) mod place;
 mod send;
 pub(crate) use send::{goes_as_words, words_under};
 #[cfg(feature = "diagnostics")]
