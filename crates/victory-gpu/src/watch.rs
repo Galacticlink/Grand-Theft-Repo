@@ -2455,6 +2455,12 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
     if len == 0 {
         return false;
     }
+    // Only looks (the sets are of atomic words): with renderer port #6 beside the faults and refreshes.
+    if port_guard() {
+        let g = guards_shared();
+        return (at / BLOCK..=(at + len - 1) / BLOCK)
+            .all(|b| !g.clean.contains(b) && !g.absent.contains(b) && !g.protected.contains(b));
+    }
     let g = guards();
     (at / BLOCK..=(at + len - 1) / BLOCK)
         .all(|b| !g.clean.contains(b) && !g.absent.contains(b) && !g.protected.contains(b))
