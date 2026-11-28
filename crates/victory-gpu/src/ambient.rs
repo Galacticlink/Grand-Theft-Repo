@@ -149,17 +149,17 @@ pub(crate) fn on(role: Role) -> bool {
 /// what the builder has not placed yet) eyes, mirrors and glass glow with
 /// the sky indoors (play session 2026-11-28: "eyes still have that alien
 /// glow", a mirror showing a sky). After the miss program every
-/// reflection is made no brighter than `bound` times the light around
-/// (the larger of the estimate along the reflected direction and the
-/// screen's slow mean): hits keep their light, and outdoors, where the
-/// light around is the sky's, so do misses.
-/// `VICTORY_RT_SPECULAR_BOUND=<multiple>`, 4 if not set; 0: off.
+/// reflection is made no brighter than `bound` times the light around:
+/// indoors the estimate along the reflected direction; outdoors (a tenth
+/// of the view or more is sky) at least the screen's slow mean, so that the
+/// sky's reflections stay. Hits that bright are bounded too.
+/// `VICTORY_RT_SPECULAR_BOUND=<multiple>`, 2 if not set; 0: off.
 fn rt_bound() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| {
         let set = std::env::var("VICTORY_RT_SPECULAR_BOUND").unwrap_or_default();
         match set.trim() {
-            "" => 4.0,
+            "" => 2.0,
             v => v.parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0),
         }
     })
@@ -421,7 +421,15 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
     float has = dot(was, LUMA);
     // Under ray tracing: no brighter than -constant times the light around.
     if (constant < 0.0) {
-        float around = max(dot(found, LUMA), dot(max(cells[CELLS].rgb, 0.0), LUMA));
+        // Outdoors (a tenth of the view or more is sky) the light around
+        // is at least the screen's slow mean: the sky's reflections stay.
+        // Indoors only the estimate along the reflected direction: the
+        // screen's mean takes in sunlit windows and lamps (play session
+        // 2026-11-28 05:20, a mirror and eyes still sky-white with it).
+        uint sky = 0;
+        for (uint i = 0; i < CELLS; i += 37) sky += cells[CELLS + 1 + i].z >= 999.0 ? 1 : 0;
+        float around = dot(found, LUMA);
+        if (sky * 37 * 10 >= CELLS) around = max(around, dot(max(cells[CELLS].rgb, 0.0), LUMA));
         float most = -constant * around;
         if (has > most && !isnan(most) && !isinf(most)) reflected[at.xy] = was * (most / has);
         return;
