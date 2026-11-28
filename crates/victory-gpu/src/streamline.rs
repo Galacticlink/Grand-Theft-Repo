@@ -1616,6 +1616,12 @@ pub(crate) fn set_framegen(times: u32) {
 }
 
 /// For the frame-rate texts: frames shown for each one rendered (1 without frame generation).
+/// The sizes DLSS last rendered at and made, if it upscaled (without waiting for its lock).
+pub(crate) fn dlss_sizes() -> Option<([u32; 2], [u32; 2])> {
+    let calls = CALLS.try_lock().ok()?;
+    calls.last.map(|(_, render, output)| (render, output))
+}
+
 pub(crate) fn shown_per_frame() -> u32 {
     FG_PER.load(Relaxed).max(1)
 }

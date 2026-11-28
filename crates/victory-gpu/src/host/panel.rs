@@ -30,7 +30,7 @@ const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
 const COLUMNS: u32 = 40;
-const LINES: u32 = 10;
+const LINES: u32 = 11;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -78,7 +78,15 @@ fn lit(lines: &[String], x: u32, y: u32) -> bool {
     let (Some(x), Some(y)) = (x.checked_sub(RIM), y.checked_sub(RIM)) else {
         return false;
     };
-    if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 || x / CELL.0 >= COLUMNS {
+    if x / CELL.0 >= COLUMNS {
+        return false;
+    }
+    // The generated frames' line is underlined (the row under the letters).
+    if y % CELL.1 == GLYPH.1 {
+        let line = lines.get((y / CELL.1) as usize);
+        return line.is_some_and(|l| underlined(l) && l.as_bytes().get((x / CELL.0) as usize).is_some_and(|&c| c != b' '));
+    }
+    if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 {
         return false;
     }
     let Some(&c) = lines.get((y / CELL.1) as usize).and_then(|l| l.as_bytes().get((x / CELL.0) as usize)) else {
@@ -191,6 +199,19 @@ fn process_memory() -> (u64, u64) {
     (c.WorkingSetSize as u64, c.PagefileUsage as u64)
 }
 
+/// Whether a line is drawn underlined: the generated frames' when frame generation is on.
+fn underlined(line: &str) -> bool {
+    line.starts_with("FRAME GEN ") && !line.ends_with("OFF")
+}
+
+/// The DLSS line: what it renders and what it makes of it.
+fn upscaled() -> String {
+    match crate::streamline::dlss_sizes() {
+        Some(([rw, rh], [ow, oh])) => format!("DLSS {rw}X{rh} TO {ow}X{oh}"),
+        None => "DLSS OFF".to_owned(),
+    }
+}
+
 /// The frame generation line: `per` frames shown for each one rendered.
 fn generated(fps: f64, per: u32) -> String {
     match per {
@@ -210,6 +231,7 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
     vec![
         format!("FPS {fps:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}"),
         generated(fps, crate::streamline::shown_per_frame()),
+        upscaled(),
         format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
         format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
         format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
