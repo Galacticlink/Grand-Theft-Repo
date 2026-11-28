@@ -47,6 +47,12 @@ pub(crate) struct Pending {
     screen: bool,
     /// Confirmed first-scene / bake producer prepared early even on a cold cache.
     scene_input: bool,
+    /// The head blend-shape map (compute 61e54e90adccaf6a): the title
+    /// dispatches it once per head, and without it eyes and teeth show
+    /// without the skin around them (Vice-Tay 3e3fd579, after
+    /// avatarmanz/VIctory-7900XTX #166). Made at creation and waited for at
+    /// its dispatch, up to 2 s ([`head_map_wait`]).
+    head_map: bool,
     /// Why this pipeline is intentionally skipped (e.g. RT resolve without BVH).
     left_out: Option<&'static str>,
 }
@@ -165,7 +171,10 @@ impl Pending {
             key.update(s.hash.as_bytes());
         }
         key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
-        let scene_input = scene_input(&shaders);
+        let head_map = graphics.is_none()
+            && head_map_wait()
+            && matches!(&shaders[..], [shader] if shader.stage == "compute" && shader.hash == "61e54e90adccaf6a");
+        let scene_input = head_map || scene_input(&shaders);
         let screen = (graphics.as_ref().is_some_and(|g| g.screen_pass())
             && shaders.iter().all(|s| s.stage != "mesh"))
             || scene_input;
@@ -173,6 +182,7 @@ impl Pending {
         Pending {
             screen,
             scene_input,
+            head_map,
             left_out,
             shaders,
             graphics,
@@ -312,9 +322,35 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     }
     if p.made.get().is_none() {
         start(p, REQUESTED);
-        wait(p, crate::frame::current());
+        if p.head_map && !HEAD_MAP_TIMED_OUT.load(Ordering::Acquire) {
+            // Its own budget, below the title's watchdog; once it ran out,
+            // later dispatches only look.
+            let started = Instant::now();
+            let (lock, done) = &DONE;
+            let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while p.made.get().is_none() {
+                let left = Duration::from_secs(2).saturating_sub(started.elapsed());
+                if left.is_zero() {
+                    HEAD_MAP_TIMED_OUT.store(true, Ordering::Release);
+                    tracing::warn!(key = p.key, "head blend-shape map pipeline still not made after 2 s at its dispatch");
+                    break;
+                }
+                held = done.wait_timeout(held, left).unwrap_or_else(|e| e.into_inner()).0;
+            }
+        } else {
+            wait(p, crate::frame::current());
+        }
     }
     p.made.get()?.as_ref()
+}
+
+static HEAD_MAP_TIMED_OUT: AtomicBool = AtomicBool::new(false);
+
+/// `VICTORY_HEAD_MAP_WAIT=0`: the head blend-shape map is scheduled as any
+/// other pipeline, as before.
+fn head_map_wait() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_HEAD_MAP_WAIT").is_none_or(|v| v != "0"))
 }
 
 /// Makes `p` on this thread if it is not made yet (waiting for a worker
@@ -476,7 +512,9 @@ impl Queue {
             return None;
         }
         p.queue_state.store(priority, Ordering::Relaxed);
-        if priority == REQUESTED && p.screen && screens_first() {
+        if priority == REQUESTED && p.head_map {
+            self.screen.push_front(p.clone());
+        } else if priority == REQUESTED && p.screen && screens_first() {
             self.screen.push_back(p.clone());
         } else if priority == REQUESTED {
             self.requested.push_back(p.clone());

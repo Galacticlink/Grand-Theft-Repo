@@ -77,6 +77,11 @@ const ITEMS: &[Item] = &[
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (SLOW)", values: UNSET_ON, live: false },
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
+    // The title's own detail settings (VictoryHydra's engine knobs, victory-loader engine.rs); stock first.
+    Item { page: 3, var: "VICTORY_LOD_SCALE", label: "DETAIL DISTANCE", values: &[("", "STOCK"), ("1.0", "FAR (LESS POP-IN)"), ("0.5", "NEAR (FASTER)"), ("0.35", "NEARER"), ("0.25", "NEAREST (FASTEST)")], live: false },
+    Item { page: 3, var: "VICTORY_SMALL_CULL", label: "SMALL FAR OBJECTS", values: &[("", "STOCK"), ("2.0", "FEWER (FASTER)"), ("3.0", "FEWEST (FASTEST)"), ("0.5", "MORE (SLOWER)")], live: false },
+    Item { page: 3, var: "VICTORY_VEHICLE_LOD_BIAS", label: "CAR DETAIL", values: &[("", "STOCK"), ("-1.0", "HIGHER"), ("1.5", "LOWER (FASTER)")], live: false },
+    Item { page: 3, var: "VICTORY_LOW_SHADOWS", label: "SHADOW SIZE", values: &[("", "STOCK"), ("2048", "2048 SHARPER"), ("1280", "1280 FASTER"), ("1024", "1024 FASTEST")], live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: &[("0", "OFF (NO RAINBOW)"), ("1", "ON (FASTER)")], live: false },
     Item { page: 4, var: "VICTORY_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
     Item { page: 4, var: "VICTORY_IME_ENGLISH", label: "ENGLISH KEYBOARD", values: UNSET_ON, live: false },
