@@ -2852,6 +2852,12 @@ static LINE: Mutex<Line> = Mutex::new(Line {
 /// Told when a flight joins [`LINE`] or it is poked.
 static LINE_MOVED: std::sync::Condvar = std::sync::Condvar::new();
 
+/// Whether flights are in the air or being landed: dynamic slots will be given back.
+pub(crate) fn flights_in_air() -> bool {
+    let line = line();
+    !line.line.is_empty() || line.settling
+}
+
 fn line() -> std::sync::MutexGuard<'static, Line> {
     LINE.lock().unwrap_or_else(|e| e.into_inner())
 }

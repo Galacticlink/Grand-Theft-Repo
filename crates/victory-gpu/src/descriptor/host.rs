@@ -1943,6 +1943,28 @@ pub(crate) const DYNAMIC: u32 = 1 << 18;
 /// sets the most). 2^18 ran out in the title's bigger places (session
 /// play-1125-0127: 27,000 to 35,000 tables a frame, up to 3,285 of them
 /// refused, with 2,639 indirect draws and dispatches).
+/// Dynamic slots given back ([`HostHeap::release`]): a count, and who waits for it to move.
+static RELEASED: (std::sync::Mutex<u64>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Waits at most `most` for dynamic slots to be given back (a flight landed).
+pub(crate) fn wait_released(most: std::time::Duration) {
+    let (count, moved) = &RELEASED;
+    let guard = count.lock().unwrap_or_else(|e| e.into_inner());
+    let was = *guard;
+    let _ = moved.wait_timeout_while(guard, most, |now| *now == was);
+}
+
+/// How long a table that finds no dynamic slots waits for landing flights to give some back before every
+/// flight in the air is settled for it (`VICTORY_DYNAMIC_WAIT_MS`, 50 unless given; 0: settled at once, as
+/// before). In the city (7,000 draws a frame) the slots ran out seven times a frame, and each settle waited
+/// for the card to run everything: 45 ms of a frame, with the submitting thread kept out by the lock.
+pub(crate) fn dynamic_wait() -> std::time::Duration {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    std::time::Duration::from_millis(
+        *MS.get_or_init(|| std::env::var("VICTORY_DYNAMIC_WAIT_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(50)),
+    )
+}
+
 fn dynamic_slots(count: u32, null: u32) -> u32 {
     static MOST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     static ASKED: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
@@ -3441,6 +3463,10 @@ impl HostHeap {
             self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
             slots.fill(false);
         }
+        drop(guard);
+        let (count, moved) = &RELEASED;
+        *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        moved.notify_all();
     }
 
     /// Makes slot `index` (a dynamic one) from `view`; a null view if the

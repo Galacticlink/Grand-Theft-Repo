@@ -4571,6 +4571,15 @@ impl State {
                 continue;
             }
             let Some(first) = host.dynamic(n).or_else(|| {
+                // Landing flights give slots back: waited for a little before all of them are settled.
+                let most = crate::descriptor::host::dynamic_wait();
+                let began = std::time::Instant::now();
+                while began.elapsed() < most && crate::host::flights_in_air() {
+                    crate::descriptor::host::wait_released(std::time::Duration::from_millis(2));
+                    if let Some(first) = host.dynamic(n) {
+                        return Some(first);
+                    }
+                }
                 crate::host::settle_for_fence();
                 host.dynamic(n)
             }) else {
