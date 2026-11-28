@@ -1,6 +1,8 @@
 # The write-watch and guards tests (renderer port #6 among them), run by hand.
 name: Watch tests
 on:
+  push:
+    branches: [port-guard]
   workflow_dispatch:
 jobs:
   test:
