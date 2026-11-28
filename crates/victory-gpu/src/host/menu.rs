@@ -71,7 +71,7 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("1", "ON"), ("0", "OFF")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
     Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: false },
-    Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: ON_UNSET, live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: false },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (DARK BLOCKS)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (BROKEN)", values: UNSET_ON, live: false },
