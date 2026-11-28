@@ -4054,6 +4054,21 @@ impl HostHeap {
         self.buffers.part::<PARTS>(part)
     }
 
+    /// [`HostHeap::mirror`] for a draw, asked by the heap's buffer-view
+    /// pass. With `VICTORY_HEAP_LOOK_QUIET=1` what it finds does not put the
+    /// slot back in the written set, which would have the next pass look at
+    /// it again for nothing (a title write leaves a buffer slot for later,
+    /// and the pass's own look makes it).
+    pub(crate) fn mirror_for_pass(&self, index: u32, handle: u64) -> Option<View> {
+        if !crate::asked_for!("VICTORY_HEAP_LOOK_QUIET") {
+            return self.mirror(index, handle, true);
+        }
+        FOR_PASS.set(true);
+        let view = self.mirror(index, handle, true);
+        FOR_PASS.set(false);
+        view
+    }
+
     /// The title slots whose buffer view was written, or went, since the
     /// last call.
     pub(crate) fn buffer_changes(&self) -> Vec<u32> {
@@ -4186,7 +4201,7 @@ impl HostHeap {
         } else {
             self.buffers.remove(index)
         };
-        if was {
+        if was && !FOR_PASS.get() {
             self.changed.put(index);
         }
         stale
@@ -9732,4 +9747,9 @@ mod bake_flip_tests {
             assert_eq!(SPARSE_DYN_PENDING.load(std::sync::atomic::Ordering::Acquire), before);
         }
     }
+}
+
+thread_local! {
+    /// Whether this thread is in [`HostHeap::mirror_for_pass`].
+    static FOR_PASS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
