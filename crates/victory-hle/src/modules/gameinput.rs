@@ -1420,6 +1420,16 @@ extern "system" fn mouse_state(this: *const Reading, out: *mut MouseState) -> bo
     }
     false
 }
+/// `GetRawReport`: no raw reports; the out pointer is cleared so a title
+/// never reads a stale one.
+extern "system" fn raw_report(_: *const c_void, out: *mut *mut c_void) -> bool {
+    if !out.is_null() {
+        // SAFETY: the title passes room for a pointer or null.
+        unsafe { out.write(std::ptr::null_mut()) };
+    }
+    false
+}
+
 /// Kinds our devices do not have: no count, no state.
 extern "system" fn nothing(_: *const c_void) -> usize {
     0
@@ -1433,7 +1443,7 @@ static READING: Table<25> = Table([
     sequence_number as *const (),   // 0x20
     reading_timestamp as *const (), // 0x28
     reading_device as *const (),    // 0x30
-    nothing as *const (),           // 0x38 raw report
+    raw_report as *const (),        // 0x38 raw report
     nothing as *const (),           // 0x40 controller axes, buttons, switches
     nothing as *const (),           // 0x48
     nothing as *const (),           // 0x50
@@ -2639,5 +2649,19 @@ mod tests {
         host.lock().unwrap().pads[0] = None;
         hub.poll();
         assert_eq!(host.lock().unwrap().mouse_active_log.last(), Some(&true));
+    }
+}
+
+#[cfg(test)]
+mod raw {
+    use super::*;
+
+    /// No raw reports: false, and the title's pointer is cleared.
+    #[test]
+    fn raw_reports_are_absent_and_cleared() {
+        let mut report = 0x1234 as *mut c_void;
+        assert!(!raw_report(std::ptr::null(), &mut report));
+        assert!(report.is_null());
+        assert!(!raw_report(std::ptr::null(), std::ptr::null_mut()));
     }
 }
