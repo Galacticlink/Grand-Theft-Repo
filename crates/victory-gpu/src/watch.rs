@@ -5302,7 +5302,7 @@ mod tests {
             assert!(writes(two, two + BLOCK, true).is_some() && !published(two, two + BLOCK));
             assert!(!writable(two) && !writable(one), "nothing changed");
         }
-        assert!(!protect_alias(&mut guards(), block(two)), "being opened: no guard for another view");
+        assert!(!protect_alias(&guards(), block(two), None), "being opened: no guard for another view");
         // The rest of the fault: the view is writable, and the next holder of
         // the lock settles it.
         let mut old = 0;
