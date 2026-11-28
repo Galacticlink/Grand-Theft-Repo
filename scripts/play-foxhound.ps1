@@ -210,10 +210,20 @@ Get-ChildItem Env:VICTORY_* -ErrorAction SilentlyContinue | Where-Object { $_.Na
 foreach ($k in $settings.Keys) { Set-Item "Env:$k" $settings[$k] }
 
 $logs = Join-Path $env:LOCALAPPDATA 'victory\logs'; New-Item -ItemType Directory -Force $logs | Out-Null
+# Only the newest five logs are kept (each run's is 10 MB to several GB; on 2026-11-28 the C: drive filled up and
+# the failed write ended the game). The launcher keeps a copy of the newest on D: (game_log.txt) too.
+Get-ChildItem -LiteralPath $logs -Filter 'foxhound-*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 4 | Remove-Item -Force -ErrorAction SilentlyContinue
 $log = Join-Path $logs ('foxhound-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
 $writer = [IO.StreamWriter]::new($log, $false, [Text.UTF8Encoding]::new($false)); $writer.AutoFlush = $true
 $writer.WriteLine("# console=$console build=$Build switches: " + (($settings.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '))
 Write-Host "Log: $log"
 Push-Location $repo   # victory.toml is read from here
-try { & $victory run $Exe --console $console --execute 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine($line); $line } }
-finally { Pop-Location; $writer.Dispose() }
+# A log that cannot be written any more (a full drive) stops being written; the game goes on.
+$logOk = $true
+try { & $victory run $Exe --console $console --execute 2>&1 | ForEach-Object {
+        $line = "$_"
+        if ($logOk) { try { $writer.WriteLine($line) } catch { $logOk = $false; Write-Host "The log at $log could not be written any more (drive full?): $($_.Exception.Message)" } }
+        $line
+    } }
+finally { Pop-Location; try { $writer.Dispose() } catch {} }
