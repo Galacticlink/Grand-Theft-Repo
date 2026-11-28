@@ -9209,6 +9209,14 @@ fn coming_at_submit() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_COMING_AT_SUBMIT").is_some_and(|v| v == "1"))
 }
 
+/// Whether the heap pass beside a list's recording is waited for at its
+/// submission instead of its close (`VICTORY_COMING_AT_SUBMIT=1`; off by
+/// default).
+fn coming_at_submit() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_COMING_AT_SUBMIT").is_some_and(|v| v == "1"))
+}
+
 /// Whether a submission's refreshes of host copies run on several threads,
 /// a copy to a thread (`VICTORY_WIDE_REFRESH=0` disables it; `=1` forces it).
 ///
