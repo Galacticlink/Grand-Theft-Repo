@@ -57,6 +57,15 @@ if ($env:JULIO_BENCH) {
 }
 $fpsWanted = $Fps
 if ($menu.Contains('VICTORY_MENU_CONSOLE')) { $SeriesS = $menu['VICTORY_MENU_CONSOLE'] -eq 'series-s' }
+# What the launcher's hardware scan picked for this PC (scripts\hardware-scan.ps1): DLSS by the card's class, frame
+# generation only on an RTX 40 or later. Options given here and the F1 menu's choices go over them.
+$hw = @{}
+$hwFile = Join-Path $repo 'hardware.txt'
+if (Test-Path -LiteralPath $hwFile) {
+    foreach ($line in Get-Content -LiteralPath $hwFile) { if ($line -match '^([A-Z_]+)=(.*)$') { $hw[$Matches[1]] = $Matches[2] } }
+}
+if (-not $PSBoundParameters.ContainsKey('Dlss') -and $hw['DLSS'] -in 'off', 'quality', 'balanced', 'performance') { $Dlss = $hw['DLSS'] }
+if ($hw['FRAMEGEN'] -eq 'False') { $NoFrameGenReady = [switch]$true; if (-not $PSBoundParameters.ContainsKey('FrameGen')) { $FrameGen = [switch]$false } }
 if ($menu['VICTORY_MENU_RES'] -in '1440', '1080to1440', '4k') { $Res = $menu['VICTORY_MENU_RES'] }
 if ($menu['VICTORY_MENU_DLSS'] -in 'off', 'dlaa', 'quality', 'balanced', 'performance') { $Dlss = $menu['VICTORY_MENU_DLSS'] }
 $timesWanted = $FrameGenX
@@ -112,6 +121,8 @@ if ($env:JULIO_PROFILE) { $settings.VICTORY_PROFILE = $env:JULIO_PROFILE }
 if ($env:JULIO_BENCH) { $settings.VICTORY_KEYS = '10:Enter,15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,65:Enter,70:Enter,75:Enter,80:Enter,85:Enter,90:Enter,95:Enter,100:Enter,105:Enter,110:Enter,115:Enter,120:Enter,125:Enter,130:Enter,135:Enter,140:Enter,145:Enter,150:Enter,155:Enter,160:Enter,165:Enter,170:Enter' }
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
+# The game's window starts maximized (F1 or the window's own button can restore it).
+$settings.VICTORY_WINDOW_MAXIMIZED = '1'
 
 # --- Julio: a memory profile for PCs with less RAM or video memory (F1 menu: ENGINE, MEMORY PROFILE) ---
 # AUTO picks LOW under 24 GB of RAM or 10 GB of video memory. LOW: title memory windows go into the card's memory the

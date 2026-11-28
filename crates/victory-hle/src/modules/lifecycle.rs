@@ -121,6 +121,29 @@ fn fullscreen(hwnd: HWND) {
     }
 }
 
+/// `VICTORY_WINDOW_MAXIMIZED=1` (the launcher's default): the title's window
+/// starts maximized (not with `VICTORY_FULLSCREEN`). Again two seconds later
+/// if the title showed it in its own size meanwhile; after that the player's
+/// choice stands.
+fn maximized(hwnd: HWND) {
+    if !enabled("VICTORY_WINDOW_MAXIMIZED") || enabled("VICTORY_FULLSCREEN") {
+        return;
+    }
+    // SAFETY: this thread owns the newly created top-level window.
+    unsafe { wm::ShowWindow(hwnd, wm::SW_MAXIMIZE) };
+    let at = hwnd as usize;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        let hwnd = at as HWND;
+        // SAFETY: a window handle; the calls fail harmlessly if it is gone.
+        unsafe {
+            if wm::IsWindow(hwnd) != 0 && wm::IsZoomed(hwnd) == 0 && wm::IsIconic(hwnd) == 0 {
+                wm::ShowWindowAsync(hwnd, wm::SW_MAXIMIZE);
+            }
+        }
+    });
+}
+
 fn english_input() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
     if !enabled("VICTORY_IME_ENGLISH") {
@@ -349,6 +372,7 @@ fn hook(hwnd: HWND) {
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
         if wm::GetParent(hwnd).is_null() {
             fullscreen(hwnd);
+            maximized(hwnd);
             english_input();
             capture_mouse(hwnd, true);
         }
