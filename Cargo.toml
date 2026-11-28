@@ -80,3 +80,12 @@ lto = "thin"
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"
+
+# The release build with whole-program optimization: one code-generation unit and LTO across all
+# crates; the launcher builds it with RUSTFLAGS=-Ctarget-cpu=native (this PC's processor only) when
+# D:\Games\GTA6\fast_build.txt exists or a bench line has JULIO_FAST_BUILD=1. VIctoryUnified measured
+# 60.2 -> 55.9 ms a frame on a CPU-bound scene (its release had no LTO; ours has thin LTO already).
+[profile.fast]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
