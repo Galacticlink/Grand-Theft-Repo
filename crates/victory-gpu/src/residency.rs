@@ -324,6 +324,9 @@ fn census_line() {
         other_uploads_mib = crate::host::ALIVE[7].load(Ordering::Relaxed) >> 20,
         host_lists = crate::host::ALIVE[0].load(Ordering::Relaxed),
         title_texture_copies_mib = crate::resource::KINDS[1].load(Ordering::Relaxed) >> 20,
+        scratch_alive_mib = crate::host::ALIVE[2].load(Ordering::Relaxed) >> 20,
+        write_combined_by_size = %size_table(&WC_SIZES.lock().unwrap_or_else(|e| e.into_inner())),
+        plain_by_size = %size_table(&PLAIN_SIZES.lock().unwrap_or_else(|e| e.into_inner())),
         "RAM census (VICTORY_RAM_CENSUS_S)"
     );
 }
@@ -383,7 +386,39 @@ fn committed() -> ([[u64; 5]; 3], Vec<(usize, u64, u32)>) {
         }
         at = base.saturating_add(m.RegionSize).max(at + 0x1000);
     }
+    // Write-combined and plain private memory by the size of its allocation,
+    // to tell who owns it (Julio's city, 2026-11-29: 16 GB write-combined).
+    let mut wc = [[0u64; 2]; 9];
+    let mut plain = [[0u64; 2]; 9];
+    for &(_, bytes, protect) in &allocations {
+        let bucket = SIZE_BUCKETS.iter().position(|&b| bytes <= b).unwrap_or(SIZE_BUCKETS.len());
+        let to = if protect & 0x400 != 0 { &mut wc } else { &mut plain };
+        to[bucket][0] += 1;
+        to[bucket][1] += bytes;
+    }
+    *WC_SIZES.lock().unwrap_or_else(|e| e.into_inner()) = wc;
+    *PLAIN_SIZES.lock().unwrap_or_else(|e| e.into_inner()) = plain;
     allocations.sort_by_key(|a| std::cmp::Reverse(a.1));
     allocations.truncate(8);
     ([kind, place, regions], allocations)
+}
+
+/// Upper bounds of the allocation size buckets of the census (the last
+/// bucket: larger).
+const SIZE_BUCKETS: [u64; 8] = [64 << 10, 256 << 10, 1 << 20, 4 << 20, 16 << 20, 64 << 20, 256 << 20, 1 << 30];
+
+/// Private allocations by size bucket ([`SIZE_BUCKETS`]): count and bytes,
+/// write-combined ones and the others, as the last census found them.
+static WC_SIZES: std::sync::Mutex<[[u64; 2]; 9]> = std::sync::Mutex::new([[0; 2]; 9]);
+static PLAIN_SIZES: std::sync::Mutex<[[u64; 2]; 9]> = std::sync::Mutex::new([[0; 2]; 9]);
+
+/// A size table for the census line: `<=64K 12x3MB, ...` (empty buckets left out).
+fn size_table(t: &[[u64; 2]; 9]) -> String {
+    const NAMES: [&str; 9] = ["<=64K", "<=256K", "<=1M", "<=4M", "<=16M", "<=64M", "<=256M", "<=1G", ">1G"];
+    t.iter()
+        .zip(NAMES)
+        .filter(|(c, _)| c[0] > 0)
+        .map(|(c, n)| format!("{n} {}x{}MB", c[0], c[1] >> 20))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
