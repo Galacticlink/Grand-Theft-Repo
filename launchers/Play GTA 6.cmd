@@ -12,11 +12,11 @@ taskkill /f /im victory.exe >nul 2>&1
 taskkill /f /im victory_sm.exe >nul 2>&1
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 if not exist "%REPO%" mkdir "%REPO%"
-echo %C1%Getting the newest version from GitHub (Galacticlink/gta6-victor, foxhound)...%C0%
+echo %C1%Getting the newest version from GitHub (Galacticlink/Grand-Theft-Repo, foxhound)...%C0%
 pushd "%REPO%"
 if not exist ".git" (
   git init -q -b foxhound
-  git remote add origin https://github.com/Galacticlink/gta6-victor.git
+  git remote add origin https://github.com/Galacticlink/Grand-Theft-Repo.git
 )
 git fetch -q origin foxhound && git reset -q --hard origin/foxhound || (echo %C5%DOWNLOAD FAILED - tell Claude%C0% & popd & (if not defined NOPAUSE pause) & exit /b 1)
 git log -1 --format="  %C4%%%h%C0% %%s"

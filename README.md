@@ -1,4 +1,4 @@
-# Julio's GTA VI build (Galacticlink/gta6-victor, branch foxhound)
+# Julio's GTA VI build (Galacticlink/Grand-Theft-Repo, branch foxhound)
 
 trustno1-coder/VIctory-NVIDIA (the foxhound base: Series X at 2560x1440 or 4K, DLSS, frame generation) with
 Julio's menu on top: F1 opens the "Julio Menu" drawn like a GTA V mod menu (submenus, arrows, Enter,
