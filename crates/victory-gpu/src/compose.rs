@@ -84,11 +84,6 @@ impl Composer {
         Self::with_entry(&host.device, format, 0.0, s!("ps_single"))
     }
 
-    /// The back buffer format its pipeline draws into.
-    pub(crate) fn format(&self) -> DXGI_FORMAT {
-        self.format
-    }
-
     fn for_device(
         device: &ID3D12Device,
         format: DXGI_FORMAT,
