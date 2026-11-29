@@ -372,6 +372,40 @@ pub(crate) fn note_target(resource: crate::object::This) {
     {
         targets.push((resource as usize, copy));
     }
+    drop(targets);
+    // Which pipeline's shaders wrote it (the one whose tables are bound on
+    // this thread: [`writer`]).
+    #[cfg(feature = "diagnostics")]
+    {
+        let pipeline = WRITER.get();
+        if pipeline != 0
+            && let Some(p) = crate::pipeline::host_pipeline(pipeline as crate::object::This)
+        {
+            let name: String = p.stages.iter().map(|s| format!("{} ", s.shader.hash)).collect();
+            let mut writers = WRITERS.lock().unwrap_or_else(|e| e.into_inner());
+            let list = writers.entry(resource as usize).or_default();
+            if !list.contains(&name) {
+                list.push(name);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "diagnostics")]
+thread_local! {
+    /// The pipeline whose tables this thread binds now.
+    static WRITER: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Pipelines (their shaders) that wrote each noted target this frame.
+#[cfg(feature = "diagnostics")]
+static WRITERS: std::sync::Mutex<std::collections::BTreeMap<usize, Vec<String>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The pipeline whose views this thread binds now (for [`note_target`]).
+#[cfg(feature = "diagnostics")]
+pub(crate) fn writer(pipeline: usize) {
+    WRITER.set(pipeline);
 }
 
 /// At the present of frame `frame`: saves the noted targets.
@@ -390,6 +424,8 @@ pub(crate) fn dump_targets(frame: u64) {
         let state = copy.state.load(Relaxed);
         dump_one(host, texture, state, frame, i, *resource as crate::object::This, &d);
     }
+    #[cfg(feature = "diagnostics")]
+    WRITERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 fn dump_one(
@@ -462,6 +498,12 @@ fn dump_one(
             };
             tracing::info!(?resource, depths = ?most(depths), top_bytes = ?most(tops), "24-bit depth plane values (value, texels)");
         }
+        // (Named first: the values line `to_rgba` writes is this target's.)
+        #[cfg(feature = "diagnostics")]
+        let writers = WRITERS.lock().unwrap_or_else(|e| e.into_inner()).get(&(resource as usize)).cloned().unwrap_or_default();
+        #[cfg(not(feature = "diagnostics"))]
+        let writers: Vec<String> = Vec::new();
+        tracing::info!(frame, i, ?resource, w = d.Width, h = d.Height, format = d.Format.0, ?writers, "dumping target");
         if let Some(rgba) = to_rgba(f.Format.0 as u32, f.Width as usize, f.Height as usize, pitch, rows) {
             let name = format!(
                 "frame-{frame}-{i:02}-{resource:?}-{}x{}-f{}",
@@ -630,7 +672,13 @@ fn to_rgba(format: u32, w: usize, h: usize, pitch: usize, rows: &[u8]) -> Option
     // lamp on black have the same highest value.
     let above = values.iter().filter(|v| v.iter().any(|c| c.is_finite() && *c > low)).count();
     let nonzero_percent = above as f32 * 100.0 / values.len().max(1) as f32;
-    tracing::info!(format, low, high, nonzero_percent, "target values");
+    // Texels with a NaN, an infinity or a finite value past 60,000 (near the
+    // largest half): bright sparkles that the temporal upscaler spreads in
+    // colour start as such values in the target of the pass that makes them.
+    let nan = values.iter().filter(|v| v.iter().any(|c| c.is_nan())).count();
+    let inf = values.iter().filter(|v| v.iter().any(|c| c.is_infinite())).count();
+    let huge = values.iter().filter(|v| v.iter().any(|c| c.is_finite() && c.abs() > 60_000.0)).count();
+    tracing::info!(format, low, high, nonzero_percent, nan, inf, huge, "target values");
     // Small float colour targets (the 1x1 luminance and exposure targets):
     // every texel's four channels as numbers. The picture has no alpha and
     // eight bits a channel.

@@ -260,6 +260,16 @@ fn once() -> bool {
 
 /// The most the air scatters, as a multiple of the light around
 /// (`VICTORY_AMBIENT_AIR=<multiple>`; unset or 0: what the title has).
+/// How far the hue of the title's own diffuse light may be from the
+/// estimate's before it is dropped (`VICTORY_AMBIENT_HUE`, 0.15 unless set;
+/// 0: kept whatever its hue). See the resolve's raise in [`SOURCE`].
+fn hue() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        std::env::var("VICTORY_AMBIENT_HUE").ok().and_then(|v| v.trim().parse().ok()).filter(|v: &f32| v.is_finite() && *v >= 0.0).unwrap_or(0.15)
+    })
+}
+
 fn air() -> f32 {
     live!(f32, || {
         let set = std::env::var("VICTORY_AMBIENT_AIR").unwrap_or_default();
@@ -282,7 +292,7 @@ fn shade() -> [f32; 2] {
 }
 
 const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
+#define RS "RootConstants(num32BitConstants=13, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -292,6 +302,7 @@ cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
     float follow; float most; float air; float once;
+    float hue;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -566,6 +577,21 @@ void raise(uint3 at : SV_DispatchThreadID) {
     // a faint violet by the line above. The sky's light keeps green above
     // 0.4x blue, sunsets keep blue low, so neither is touched.
     if (was.b > 2.5 * was.g && was.b > was.r && was.b > 0.02) was = 0.0;
+    // Any other hue of it (teal, cyan, green, in blocks low on posts and
+    // hulls by the water, slowly changing: run lt9): the title's value is
+    // kept only with the hue of the estimate, which is the light this frame
+    // shows. Without the structure builder what it resolves is the sky's
+    // light or other memory, and the estimate holds the sky's light too
+    // (`VICTORY_AMBIENT_HUE`: the largest difference of the two hues, as
+    // shares of the sum of the channels; 0: not looked at).
+    if (hue > 0.0) {
+        float ws = was.r + was.g + was.b;
+        float fs = found.r + found.g + found.b;
+        if (ws > 0.02 && fs > 1e-4) {
+            float3 d = abs(was / ws - found / fs);
+            if (max(d.r, max(d.g, d.b)) > hue) was = 0.0;
+        }
+    }
     // What the program left counts as far as it can be true: the sky's light
     // outdoors, not the blocks of other memory.
     float top = max(dot(found, LUMA) * most, 1e-6);
@@ -817,7 +843,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     list.keep(&pass.points);
     let [strength, radius] = shade();
     let floats = [level, constant, strength, radius, 0.1, 0.45];
-    let mut words = [0u32; 12];
+    let mut words = [0u32; 13];
     for (to, v) in words.iter_mut().zip(floats) {
         *to = v.to_bits();
     }
@@ -831,6 +857,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[9] = if rt && role == Role::Resolve { 1.0e6f32 } else { 4.0f32 }.to_bits();
     words[10] = air().to_bits();
     words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
+    words[12] = hue().to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the views set; the title's
     // program has just used both views, so their textures are in the states
@@ -838,7 +865,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     unsafe {
         uav_barrier(l);
         l.SetComputeRootSignature(&pass.root);
-        l.SetComputeRoot32BitConstants(0, 12, words.as_ptr().cast(), 0);
+        l.SetComputeRoot32BitConstants(0, 13, words.as_ptr().cast(), 0);
         l.SetComputeRootDescriptorTable(1, views.depth);
         l.SetComputeRootDescriptorTable(2, views.image);
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());
