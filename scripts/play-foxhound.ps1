@@ -85,6 +85,10 @@ $settings = @{
     # Card copies' CPU sides in pageable memory, not the driver's upload heaps (Julio's play of 11/29 02:38: smooth,
     # 2 GB of them pageable, 17.2 fps; VIctory-NVIDIA #1823). The F1 menu's PAGEABLE COPIES OFF sets 0.
     VICTORY_CARD_CPU_HEAP = '1'
+    # Windows of title memory outside buffers on a 1 MiB grid, not 4 MiB (Julio's plays of 11/29: 4 MiB held 2.2-5.5 GB
+    # and grew, 1 MiB about 2.1 GB and steady; preparing 40.4 -> 31.5 ms a frame, copies 20.4 -> 14.1 ms, 22-24 fps;
+    # 256 KiB was slower, 36.6 ms). The F1 menu's MEMORY WINDOW SIZE changes it.
+    VICTORY_WINDOW_KB = '1024'
     # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
     VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
     # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)
