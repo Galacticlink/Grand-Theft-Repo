@@ -138,7 +138,8 @@ fn set() -> Set {
 /// found nothing ([`rt_bound`]) and the keep it needs.
 pub(crate) fn on(role: Role) -> bool {
     if crate::pipeline::builder_runs() {
-        return rt_bound() > 0.0 && matches!(role, Role::Radiance | Role::Miss);
+        return (rt_bound() > 0.0 && matches!(role, Role::Radiance | Role::Miss))
+            || (rt_floor() > 0.0 && matches!(role, Role::Radiance | Role::Resolve));
     }
     set() != Set::Off || specular().is_some()
 }
@@ -154,6 +155,25 @@ pub(crate) fn on(role: Role) -> bool {
 /// of the view or more is sky) at least the screen's slow mean, so that the
 /// sky's reflections stay. Hits that bright are bounded too.
 /// `VICTORY_RT_SPECULAR_BOUND=<multiple>`, 2 if not set; 0: off.
+/// With ray tracing on, the diffuse light the title resolved is kept at
+/// least `floor` times the estimate (the title's own light stays where it is
+/// brighter, unbounded): where its structures lack what is there or are
+/// written over (people, whose structures are rebuilt every frame), the
+/// side of a face, an arm or a room the sun does not reach was black
+/// (Julio's play of 2026-11-28 23:40, ray tracing on: a face lit on one side
+/// and black on the other in a cutscene, people black in the forest).
+/// `VICTORY_RT_AMBIENT_FLOOR=<share>`, 0.8 if not set; 0: off.
+fn rt_floor() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let set = std::env::var("VICTORY_RT_AMBIENT_FLOOR").unwrap_or_default();
+        match set.trim() {
+            "" => 0.8,
+            v => v.parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0),
+        }
+    })
+}
+
 fn rt_bound() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| {
@@ -747,6 +767,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         // The bound under ray tracing: a negative constant.
         (Role::Miss, _, _) if rt => (1.0, -rt_bound()),
         (Role::Radiance, _, _) if rt => (0.0, 0.0),
+        (Role::Resolve, _, _) if rt && rt_floor() > 0.0 => (rt_floor(), 0.0),
+        (Role::Resolve, _, _) if rt => return false,
         (Role::Miss, _, Some(s)) => (s.share, s.sky),
         (Role::Miss, _, None) => return false,
         (Role::Radiance, Set::Off, Some(_)) => (0.0, 0.0),
@@ -785,7 +807,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     // The slow mean's step; negative: it does not start over at a cut.
     let cut = std::env::var("VICTORY_AMBIENT_CUT").map_or(true, |v| v.trim() != "0");
     words[8] = if cut { 0.04f32 } else { -0.04f32 }.to_bits();
-    words[9] = 4.0f32.to_bits();
+    // What the title's program left counts up to this many times the
+    // estimate; under ray tracing the estimate is only a floor.
+    words[9] = if rt && role == Role::Resolve { 1.0e6f32 } else { 4.0f32 }.to_bits();
     words[10] = air().to_bits();
     words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
     let l = &list.list;
