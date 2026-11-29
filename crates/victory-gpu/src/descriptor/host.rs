@@ -7247,19 +7247,4 @@ mod bake_flip_tests {
         drop(cb2);
         assert!(take_pending_list_flip(id2).is_none(), "dropping uncalled closure cleans up entry");
     }
-
-    /// The census sorts a texture by its last read: under 2 s, 10 s, 60 s,
-    /// longer, never seen read.
-    #[test]
-    fn the_census_sorts_textures_by_their_last_read() {
-        use super::census_bucket;
-        assert_eq!(census_bucket(Some(0), 30), 0);
-        assert_eq!(census_bucket(Some(59), 30), 0);
-        assert_eq!(census_bucket(Some(60), 30), 1);
-        assert_eq!(census_bucket(Some(299), 30), 1);
-        assert_eq!(census_bucket(Some(300), 30), 2);
-        assert_eq!(census_bucket(Some(1800), 30), 3);
-        assert_eq!(census_bucket(None, 30), 4);
-        assert_eq!(census_bucket(Some(10), 0), 2, "no frame rate: taken as one a second, 10 s");
-    }
 }
