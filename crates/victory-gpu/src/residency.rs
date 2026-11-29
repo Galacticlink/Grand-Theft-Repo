@@ -283,7 +283,8 @@ fn census() {
         return;
     }
     let (private, working) = process_bytes();
-    let [by_kind, by_place, regions] = committed();
+    let ([by_kind, by_place, regions], biggest) = committed();
+    let biggest: Vec<String> = biggest.iter().map(|(base, bytes, protect)| format!("{base:#x}:{}MB:{protect:#x}", bytes >> 20)).collect();
     tracing::info!(
         frame = crate::frame::current(),
         private_mib = private >> 20,
@@ -297,6 +298,11 @@ fn census() {
         to_2_44_mib = by_place[3] >> 20,
         above_mib = by_place[4] >> 20,
         regions = regions[0],
+        private_write_combined_mib = regions[1] >> 20,
+        private_no_cache_mib = regions[2] >> 20,
+        private_plain_mib = regions[3] >> 20,
+        private_allocations = regions[4],
+        biggest = ?biggest,
         buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
         texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
         spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,
@@ -319,9 +325,10 @@ fn process_bytes() -> (u64, u64) {
 
 /// Committed bytes by kind (private, mapped, image) and by place
 /// ([`census`]), and the number of committed regions.
-fn committed() -> [[u64; 5]; 3] {
+fn committed() -> ([[u64; 5]; 3], Vec<(usize, u64, u32)>) {
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEMORY_BASIC_INFORMATION, VirtualQuery};
     let (mut kind, mut place, mut regions) = ([0u64; 5], [0u64; 5], [0u64; 5]);
+    let mut allocations: Vec<(usize, u64, u32)> = Vec::new();
     let mut at: usize = 0x10000;
     let end: usize = 0x7FFF_FFFF_0000;
     while at < end {
@@ -345,8 +352,23 @@ fn committed() -> [[u64; 5]; 3] {
                 _ => 4,
             };
             place[p] += size;
+            if k == 0 {
+                // Write-combined: the driver's upload heaps; uncached: other memory the card reads.
+                let slot = if m.Protect & 0x400 != 0 { 1 } else if m.Protect & 0x200 != 0 { 2 } else { 3 };
+                regions[slot] += size;
+                let alloc = m.AllocationBase as usize;
+                match allocations.last_mut() {
+                    Some((base, bytes, _)) if *base == alloc => *bytes += size,
+                    _ => {
+                        regions[4] += 1;
+                        allocations.push((alloc, size, m.Protect));
+                    }
+                }
+            }
         }
         at = base.saturating_add(m.RegionSize).max(at + 0x1000);
     }
-    [kind, place, regions]
+    allocations.sort_by_key(|a| std::cmp::Reverse(a.1));
+    allocations.truncate(8);
+    ([kind, place, regions], allocations)
 }
