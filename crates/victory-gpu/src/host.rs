@@ -75,7 +75,13 @@ unsafe impl Sync for Host {}
 /// releases reach the host at once, from its own threads, while the host
 /// runs a submission: freeing there is a GPU page fault on the freed
 /// texture (a device hang).
-static RETIRED: Mutex<std::collections::VecDeque<(u64, Retired)>> = Mutex::new(std::collections::VecDeque::new());
+/// Kept by number, each number's objects together: putting one in is a
+/// look-up among the few thousand numbers waited for, and [`bury`] splits
+/// the done ones off at once (a sorted line had batches put in behind newer
+/// ones moved its tail along under the lock, which the list threads and the
+/// submitting one then waited for: 8% of that thread with ray tracing on).
+static RETIRED: Mutex<RetiredLine> = Mutex::new(std::collections::BTreeMap::new());
+type RetiredLine = std::collections::BTreeMap<u64, Vec<Retired>>;
 /// Submissions started and finished (waited for).
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -488,35 +494,15 @@ pub(crate) fn retire<T: 'static>(object: T) {
 /// f948c706): [`bury`] takes from the front while they are done, so one
 /// put in late behind newer ones was hidden behind them (a thread's batch
 /// of [`retire_resource`] gathered over a while), and kept its memory.
-fn insert_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, entry: (u64, Retired)) {
-    if queue.back().is_none_or(|(at, _)| *at <= entry.0) {
-        queue.push_back(entry);
-    } else {
-        let index = queue.partition_point(|(at, _)| *at <= entry.0);
-        queue.insert(index, entry);
-    }
+fn insert_retired(line: &mut RetiredLine, entry: (u64, Retired)) {
+    line.entry(entry.0).or_default().push(entry.1);
 }
 
 /// [`insert_retired`] for a batch (emptied).
-fn merge_retired(queue: &mut std::collections::VecDeque<(u64, Retired)>, batch: &mut Vec<(u64, Retired)>) {
-    if batch.is_empty() {
-        return;
+fn merge_retired(line: &mut RetiredLine, batch: &mut Vec<(u64, Retired)>) {
+    for (at, object) in batch.drain(..) {
+        line.entry(at).or_default().push(object);
     }
-    batch.sort_by_key(|(at, _)| *at);
-    let oldest = batch[0].0;
-    if queue.back().is_none_or(|(at, _)| *at <= oldest) {
-        queue.extend(batch.drain(..));
-        return;
-    }
-    let index = queue.partition_point(|(at, _)| *at <= oldest);
-    let mut tail = queue.split_off(index).into_iter().peekable();
-    for entry in batch.drain(..) {
-        while tail.peek().is_some_and(|(at, _)| *at <= entry.0) {
-            queue.push_back(tail.next().expect("peeked"));
-        }
-        queue.push_back(entry);
-    }
-    queue.extend(tail);
 }
 
 /// [`retire`] for a resource.
@@ -580,13 +566,16 @@ fn bury_lag() -> u64 {
 /// those is dropped a little later than it could be.
 fn bury(finished: u64) {
     let finished = finished.saturating_sub(bury_lag());
-    let done: Vec<(u64, Retired)> = {
+    let done: RetiredLine = {
         let mut retired = RETIRED.lock().unwrap_or_else(|e| e.into_inner());
-        let n = retired.iter().take_while(|(at, _)| *at <= finished).count();
-        if n == 0 {
+        if retired.first_key_value().is_none_or(|(at, _)| *at > finished) {
             return;
         }
-        retired.drain(..n).collect()
+        let Some(after) = finished.checked_add(1) else {
+            return std::mem::take(&mut *retired).into_iter().for_each(drop);
+        };
+        let kept = retired.split_off(&after);
+        std::mem::replace(&mut *retired, kept)
     };
     drop(done);
 }
@@ -10994,14 +10983,14 @@ mod retired_order {
     #[test]
     fn retired_stays_in_order() {
         let item = |at| (at, Retired::Any(Box::new(())));
-        let mut queue = std::collections::VecDeque::new();
+        let mut queue = std::collections::BTreeMap::new();
         insert_retired(&mut queue, item(10));
         insert_retired(&mut queue, item(14));
         insert_retired(&mut queue, item(9));
         let mut batch = vec![item(13), item(8), item(12), item(20)];
         merge_retired(&mut queue, &mut batch);
         assert!(batch.is_empty());
-        let order: Vec<u64> = queue.iter().map(|(at, _)| *at).collect();
+        let order: Vec<u64> = queue.iter().flat_map(|(at, all)| all.iter().map(move |_| *at)).collect();
         assert_eq!(order, [8, 9, 10, 12, 13, 14, 20]);
     }
 }
