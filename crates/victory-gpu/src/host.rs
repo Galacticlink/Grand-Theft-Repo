@@ -2145,7 +2145,10 @@ static UPLOAD_SPARE: [Mutex<Spare<Chunk>>; 2] = [const { Mutex::new(Spare::new()
 fn upload_pool_most() -> u64 {
     static MB: OnceLock<u64> = OnceLock::new();
     *MB.get_or_init(|| {
-        std::env::var("VICTORY_UPLOAD_POOL_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1024)
+        // 256 per kind on PCs of 32 GB or less (Julio's ran at 31 of 32 GB
+        // with 1024, the number measured on a 64 GB PC).
+        let default = if crate::residency::limited_host_ram() { 256 } else { 1024 };
+        std::env::var("VICTORY_UPLOAD_POOL_MB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
     }) << 20
 }
 
