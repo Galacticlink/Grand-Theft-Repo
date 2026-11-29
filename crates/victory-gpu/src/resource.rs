@@ -1875,8 +1875,15 @@ pub(crate) fn room(memory: Option<[u64; 4]>) -> bool {
         // world makes in its first frame ([`targets_room_kept`]) counts as
         // used.
         Some([budget, used, ..]) => {
-            used.saturating_sub(crate::pool::texture_room()) + crate::shadow::card_room_kept() + targets_room_kept()
-                < room_line(budget)
+            let credited = used.saturating_sub(crate::pool::texture_room()) + crate::shadow::card_room_kept() + targets_room_kept()
+                < room_line(budget);
+            // The card's memory in use as the system counts it, near its budget
+            // (within 256 MiB, or over it): the free space in texture blocks taken
+            // for room above is room only for a texture that fits a hole, and new
+            // heaps push card memory into the PC's (`VICTORY_ROOM_REAL`, on unless
+            // `=0`; after trustno1-coder/VIctory-NVIDIA #1888, from FoxHound v0.8,
+            // readmet3xt-lab/foxhound 4349ab56).
+            credited && !(used >= budget.saturating_sub(256 << 20) && crate::toggled!("VICTORY_ROOM_REAL"))
         }
         None => filled < WITHOUT_BUDGET,
     }
