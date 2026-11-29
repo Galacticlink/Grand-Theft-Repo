@@ -1,4 +1,4 @@
-# Julio's GTA VI build (Galacticlink/gta6-victor)
+# Julio's GTA VI build (Galacticlink/Grand-Theft-Repo)
 
 GTA VI, from your own Xbox Series dump, on a Windows PC with an NVIDIA card (made on an RTX 4080 / i9-13900KF).
 It is pepezin-ai/VIctory-NVIDIA (DLSS, DLSS frame generation, the F1 menu) with fixes brought together from the
