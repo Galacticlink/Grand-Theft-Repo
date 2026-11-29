@@ -82,7 +82,34 @@ const fn size(scale: u32) -> (u32, u32) {
 /// Pixels to a dot for a picture that high: a 720-line screenshot of it
 /// shows one and a third.
 fn scale(height: u32) -> u32 {
-    (height / 540).max(1)
+    let auto = (height / 540).max(1);
+    // `VICTORY_PANEL_SCALE` (F1 menu, live): a multiple of the automatic size.
+    if SIZE.load(std::sync::atomic::Ordering::Relaxed) == u32::MAX {
+        set_size(&std::env::var("VICTORY_PANEL_SCALE").unwrap_or_default());
+    }
+    let size = SIZE.load(std::sync::atomic::Ordering::Relaxed);
+    let s = match size {
+        1 => auto.saturating_sub(1).max(1),
+        3 => auto + 1,
+        4 => auto * 2,
+        _ => auto,
+    };
+    s.clamp(1, 8)
+}
+
+/// The overlay's size ([`scale`]): 0 or 2 automatic, 1 smaller, 3 larger,
+/// 4 double (`VICTORY_PANEL_SCALE`: small, normal, large, double).
+static SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// Sets the overlay's size from the F1 menu or the start's setting.
+pub(super) fn set_size(value: &str) {
+    let n = match value.trim() {
+        "small" => 1,
+        "large" => 3,
+        "double" => 4,
+        _ => 2,
+    };
+    SIZE.store(n, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether a dot of the picture of `lines` is white.

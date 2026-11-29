@@ -130,7 +130,7 @@ if ($env:JULIO_BENCH) { $settings.VICTORY_KEYS = '10:Enter,15:Enter,20:Enter,25:
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
 # No milky fog where the room is darker than its recent history (El1xr / trustno1 #1930).
-$settings.VICTORY_AMBIENT_AIR_LOCAL = '1'
+$settings.VICTORY_AMBIENT_AIR_LOCAL = ''
 # The game's window starts maximized (F1 or the window's own button can restore it).
 $settings.VICTORY_WINDOW_MAXIMIZED = '1'
 

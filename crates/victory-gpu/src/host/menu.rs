@@ -31,11 +31,11 @@ use super::font::glyph;
 use super::{Host, HostList, transition};
 
 /// The panel in its own pixels (times the scale on the screen).
-const W: u32 = 300;
+const W: u32 = 360;
 const HEADER: u32 = 46;
 const ROW: u32 = 13;
-/// Lines shown at once (more scroll).
-const VISIBLE: usize = 14;
+/// Lines shown at once (more scroll): pages hold up to forty settings now.
+const VISIBLE: usize = 28;
 const H: u32 = HEADER + ROW + VISIBLE as u32 * ROW + 2 * ROW;
 const COLUMNS: usize = ((W - 12) / 6) as usize;
 const UPLOADS: usize = 4;
@@ -73,11 +73,12 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: true },
     Item { page: 1, var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("", "OFF"), ("1", "ON")], live: true },
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("1", "ON"), ("0", "OFF")], live: true },
+    Item { page: 1, var: "VICTORY_PANEL_SCALE", label: "STATS PANEL SIZE", values: &[("", "NORMAL"), ("small", "SMALL"), ("large", "LARGE"), ("double", "DOUBLE")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
     Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("0.75", "0.75 THINNER"), ("0.5", "0.5 THINNEST"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
-    Item { page: 2, var: "VICTORY_AMBIENT_AIR_LOCAL", label: "NO MILKY FOG IN DARK PLACES", values: &[("1", "ON"), ("", "OFF")], live: true },
+    Item { page: 2, var: "VICTORY_AMBIENT_AIR_LOCAL", label: "NO MILKY FOG IN DARK PLACES", values: &[("", "OFF"), ("1", "ON (CAN POP)")], live: true },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (TEAL WATER)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (ON: NEXT START)", values: UNSET_ON, live: true },
     Item { page: 2, var: "VICTORY_RT_AMBIENT_FLOOR", label: "RT SHADOW FILL", values: &[("", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF")], live: true },
@@ -540,6 +541,7 @@ impl Menu {
             // Off (0) or the frames shown for each one rendered, from the next present on.
             "VICTORY_MENU_FRAMEGEN" => crate::streamline::set_framegen(value.parse().unwrap_or(0)),
             "VICTORY_PANEL" => super::panel::shown().store(value == "1", Ordering::Relaxed),
+            "VICTORY_PANEL_SCALE" => super::panel::set_size(value),
             "VICTORY_FPS_LINE" => super::panel::fps_line().store(value == "1", Ordering::Relaxed),
             "VICTORY_DLSS_SHARPNESS" => crate::streamline::set_sharpness(value.parse().unwrap_or(0.0)),
             "VICTORY_AMBIENT" | "VICTORY_AMBIENT_SPECULAR" | "VICTORY_AMBIENT_AIR" | "VICTORY_AMBIENT_AIR_LOCAL" | "VICTORY_RT_AMBIENT_FLOOR" => crate::ambient::changed(),
