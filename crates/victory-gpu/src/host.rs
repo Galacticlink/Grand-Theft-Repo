@@ -9865,6 +9865,18 @@ impl Host {
         }
         match made {
             Ok(()) => Some((buffer?, data.cast())),
+            // Refused for want of memory: every spare no list holds goes,
+            // and it is asked for once more (VIctory-NVIDIA d8ae70b31, #944:
+            // with 15.7 GB of RAM, 368 buffers of 256 KiB were refused in 4 s
+            // at world load). A second refusal frees nothing and fails below.
+            Err(e) if e.code() == windows::Win32::Foundation::E_OUTOFMEMORY && free_all_spares() > 0 => {
+                static AGAIN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let n = AGAIN.fetch_add(1, Ordering::Relaxed) + 1;
+                if n.is_power_of_two() {
+                    tracing::warn!(size, times = n, "an upload buffer refused for want of memory: spares freed, asked again");
+                }
+                self.upload_buffer(size)
+            }
             Err(e) => {
                 crate::residency::allocation_error(&e);
                 tracing::warn!(error = %e, size, "no upload buffer");
