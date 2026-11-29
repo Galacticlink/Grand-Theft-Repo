@@ -30,7 +30,7 @@ const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
 const COLUMNS: u32 = 40;
-const LINES: u32 = 12;
+const LINES: u32 = 13;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -243,9 +243,24 @@ fn underlined(line: &str) -> bool {
 /// The DLSS line: what it renders and what it makes of it.
 fn upscaled() -> String {
     match crate::streamline::dlss_sizes() {
-        Some(([rw, rh], [ow, oh])) => format!("DLSS {rw}X{rh} TO {ow}X{oh}"),
+        Some(([rw, rh], [ow, oh])) => format!("DLSS {} {rw}X{rh} TO {ow}X{oh}", dlss_model()),
         None => "DLSS OFF".to_owned(),
     }
+}
+
+/// The DLSS model asked for (`VICTORY_DLSS_PRESET`): its letter, or DEF for
+/// NVIDIA's own default.
+fn dlss_model() -> &'static str {
+    static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MODEL.get_or_init(|| match std::env::var("VICTORY_DLSS_PRESET") {
+        Ok(v) if !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case("default") => v.trim().to_ascii_uppercase(),
+        _ => "DEF".to_owned(),
+    })
+}
+
+/// Whether the title's ray tracing runs (`VICTORY_BVH_BUILDER=1`).
+fn ray_tracing() -> &'static str {
+    if crate::pipeline::builder_allowed() { "RT ON" } else { "RT OFF" }
 }
 
 /// The frame generation line: `per` frames shown for each one rendered.
@@ -275,6 +290,7 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
         ),
         generated(fps, crate::streamline::shown_per_frame()),
         upscaled(),
+        ray_tracing().to_owned(),
         format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
         format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
         format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),

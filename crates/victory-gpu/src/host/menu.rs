@@ -57,6 +57,7 @@ const UNSET_ON: &[(&str, &str)] = &[("", "OFF"), ("1", "ON")];
 const PAGES: [&str; 6] = ["GRAPHICS AND DLSS", "FRAME RATE", "LIGHTING", "PICTURE", "CONTROLS", "ENGINE (ADVANCED)"];
 
 const ON_UNSET: &[(&str, &str)] = &[("1", "ON"), ("", "OFF")];
+const ON_OFF: &[(&str, &str)] = &[("1", "ON"), ("0", "OFF")];
 const STAGES: &[(&str, &str)] = &[("2", "2"), ("1", "1"), ("0", "0 OFF")];
 
 /// The first value of each is what the launcher starts with.
@@ -75,6 +76,7 @@ const ITEMS: &[Item] = &[
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (TEAL WATER)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (SLOW)", values: UNSET_ON, live: false },
+    Item { page: 2, var: "VICTORY_RT_AMBIENT_FLOOR", label: "RT SHADOW FILL", values: &[("", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
     // The title's own detail settings (VictoryHydra's engine knobs, victory-loader engine.rs); stock first.
@@ -83,6 +85,7 @@ const ITEMS: &[Item] = &[
     Item { page: 3, var: "VICTORY_SMALL_CULL", label: "SMALL FAR OBJECTS", values: &[("", "STOCK"), ("2.0", "FEWER (FASTER)"), ("3.0", "FEWEST (FASTEST)"), ("0.5", "MORE (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_VEHICLE_LOD_BIAS", label: "CAR DETAIL", values: &[("", "STOCK"), ("-1.0", "HIGHER"), ("1.5", "LOWER (FASTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOW_SHADOWS", label: "SHADOW SIZE", values: &[("", "STOCK"), ("2048", "2048 SHARPER"), ("1280", "1280 FASTER"), ("1024", "1024 FASTEST")], live: false },
+    Item { page: 3, var: "VICTORY_RECHECK_EVERY", label: "TEXTURE RECHECK", values: &[("300", "EVERY 300 FRAMES"), ("60", "EVERY 60 FRAMES"), ("15", "EVERY 15 FRAMES"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: &[("0", "OFF (NO RAINBOW)"), ("1", "ON (FASTER)")], live: false },
     Item { page: 4, var: "VICTORY_MNK_BINDINGS", label: "MOUSE AND KEYBOARD", values: &[("", "OFF (CONTROLLER)"), ("1", "ON (BINDINGS.INI)")], live: false },
     Item { page: 4, var: "VICTORY_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
@@ -96,6 +99,24 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_MENU_MEMORY", label: "MEMORY PROFILE", values: &[("", "AUTO"), ("low", "LOW RAM/VRAM"), ("normal", "NORMAL")], live: false },
     Item { page: 5, var: "VICTORY_SECTION_MB", label: "MEMORY SECTIONS (FAST)", values: &[("", "2 MB (DEFAULT)"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "CONSTANTS HEAP IN PLACE", values: UNSET_ON, live: false },
+    // Julio (11/29): the rest of the engine switches the launcher sets, as his other build's menu had them.
+    Item { page: 5, var: "VICTORY_THIN", label: "THIN", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("4", "4"), ("16", "16"), ("1", "1")], live: false },
+    Item { page: 5, var: "VICTORY_JOIN_COPIES", label: "JOIN COPIES", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_RELAY_COPY", label: "RELAY COPY QUEUE", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_FETCH_CHECK", label: "FETCH CHECK", values: &[("", "OFF"), ("1", "ON")], live: false },
+    Item { page: 5, var: "VICTORY_WIDE_BACK", label: "WIDE COPY BACK", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_UPLOAD_AHEAD", label: "UPLOAD AHEAD", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_INDIRECT_WINDOW", label: "INDIRECT WINDOW", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_CARD_REHASH_RUNS", label: "CARD REHASH RUNS", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_MAP_THREADS", label: "MAP THREADS", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_TITLE_PRIORITIES", label: "TITLE THREAD PRIORITIES", values: &[("", "OURS"), ("0", "AS THE GAME SETS")], live: false },
+    Item { page: 5, var: "VICTORY_CARD_AWAKE", label: "KEEP CARD AWAKE", values: &[("", "OFF (FASTER)"), ("1", "ON")], live: false },
+    Item { page: 5, var: "VICTORY_SHOW_AFTER", label: "SHOW AFTER", values: ON_OFF, live: false },
+    Item { page: 5, var: "VICTORY_ASK_FIRST", label: "ASK FIRST (FASTER)", values: &[("", "ON"), ("0", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_PIPELINE_WAIT_MS", label: "SHADER WAIT MS", values: &[("", "500"), ("1000", "1000"), ("10000", "10000"), ("0", "0 SKIP")], live: false },
+    Item { page: 5, var: "VICTORY_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("196608", "196608 (FACES)"), ("131072", "131072"), ("262144", "262144"), ("524288", "524288")], live: false },
+    Item { page: 5, var: "VICTORY_CARD_BUFFERS_MB", label: "CARD BUFFERS MB", values: &[("", "AUTO"), ("512", "512"), ("1024", "1024"), ("1536", "1536"), ("2048", "2048")], live: false },
 ];
 
 /// The lines after the settings.
