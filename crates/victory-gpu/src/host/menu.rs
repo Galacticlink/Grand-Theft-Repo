@@ -76,7 +76,8 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
     Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: true },
-    Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
+    Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("0.75", "0.75 THINNER"), ("0.5", "0.5 THINNEST"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
+    Item { page: 2, var: "VICTORY_AMBIENT_AIR_LOCAL", label: "NO MILKY FOG IN DARK PLACES", values: &[("1", "ON"), ("", "OFF")], live: true },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (TEAL WATER)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (ON: NEXT START)", values: UNSET_ON, live: true },
     Item { page: 2, var: "VICTORY_RT_AMBIENT_FLOOR", label: "RT SHADOW FILL", values: &[("", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF")], live: true },
@@ -539,7 +540,7 @@ impl Menu {
             "VICTORY_PANEL" => super::panel::shown().store(value == "1", Ordering::Relaxed),
             "VICTORY_FPS_LINE" => super::panel::fps_line().store(value == "1", Ordering::Relaxed),
             "VICTORY_DLSS_SHARPNESS" => crate::streamline::set_sharpness(value.parse().unwrap_or(0.0)),
-            "VICTORY_AMBIENT" | "VICTORY_AMBIENT_SPECULAR" | "VICTORY_AMBIENT_AIR" | "VICTORY_RT_AMBIENT_FLOOR" => crate::ambient::changed(),
+            "VICTORY_AMBIENT" | "VICTORY_AMBIENT_SPECULAR" | "VICTORY_AMBIENT_AIR" | "VICTORY_AMBIENT_AIR_LOCAL" | "VICTORY_RT_AMBIENT_FLOOR" => crate::ambient::changed(),
             "VICTORY_MENU_FPS" => crate::frame::set_rate(value.parse().unwrap_or(1000)),
             // Off at once; on again only in a run that started with it.
             "VICTORY_BVH_BUILDER" => crate::pipeline::pause_ray_tracing(value != "1"),

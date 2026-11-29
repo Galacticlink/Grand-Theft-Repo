@@ -270,6 +270,12 @@ fn hue() -> f32 {
     })
 }
 
+/// Whether the air near the eye is bounded by the darker of the room's
+/// light and the surface seen there (`VICTORY_AMBIENT_AIR_LOCAL=1`; live).
+fn air_local() -> bool {
+    live!(bool, || std::env::var_os("VICTORY_AMBIENT_AIR_LOCAL").is_some_and(|v| v == "1"))
+}
+
 fn air() -> f32 {
     live!(f32, || {
         let set = std::env::var("VICTORY_AMBIENT_AIR").unwrap_or_default();
@@ -292,7 +298,7 @@ fn shade() -> [f32; 2] {
 }
 
 const SOURCE: &str = r#"
-#define RS "RootConstants(num32BitConstants=13, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
+#define RS "RootConstants(num32BitConstants=14, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)"
 #define CX 64
 #define CY 36
 #define CELLS (CX * CY)
@@ -302,7 +308,7 @@ cbuffer Set : register(b0) {
     float level; float constant; float strength; float radius;
     float near; float tan_y; uint width; uint height;
     float follow; float most; float air; float once;
-    float hue;
+    float hue; float air_local;
 };
 Texture2D<float> depth : register(t0);
 // Cells: the light they send out (then, at CELLS, the slow mean), from
@@ -417,8 +423,19 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
     uint at0 = (q.y * PX + q.x) * 3;
     float3 seen_there = float3(points[at0].w, points[at0 + 1].w, points[at0 + 2].w);
     float far = float(at.z) / float(d);
-    float cap = air * lerp(dot(cells[CELLS].rgb, LUMA), dot(seen_there, LUMA), far);
+    // With `air_local` (VICTORY_AMBIENT_AIR_LOCAL, after Kyle Pelham's El1xr
+    // 76feec7f3 / trustno1 #1930): near the eye the air is bounded by the
+    // darker of the room's slow mean and the surface seen there, so bright
+    // history (outdoors, lamps, the menu) does not fill a dark place with a
+    // milky veil.
+    float room_luma = max(dot(cells[CELLS].rgb, LUMA), 0.0);
+    float seen_luma = max(dot(seen_there, LUMA), 0.0);
+    float near_luma = air_local > 0.5 ? min(room_luma, seen_luma) : room_luma;
+    float cap = air * lerp(near_luma, seen_luma, far);
     float3 c = scattered[at];
+    // A NaN or infinity in the air is summed along every view ray through
+    // it: black or white patches floating in the fog (El1xr 76feec7f3).
+    if (any(isnan(c)) || any(isinf(c))) { scattered[at] = 0; return; }
     float has = dot(c, LUMA);
     if (has > cap) scattered[at] = c * (cap / has);
 }
@@ -843,7 +860,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     list.keep(&pass.points);
     let [strength, radius] = shade();
     let floats = [level, constant, strength, radius, 0.1, 0.45];
-    let mut words = [0u32; 13];
+    let mut words = [0u32; 14];
     for (to, v) in words.iter_mut().zip(floats) {
         *to = v.to_bits();
     }
@@ -858,6 +875,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[10] = air().to_bits();
     words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
     words[12] = hue().to_bits();
+    words[13] = if air_local() { 1.0f32 } else { 0.0 }.to_bits();
     let l = &list.list;
     // SAFETY: an open list with the heap of the views set; the title's
     // program has just used both views, so their textures are in the states
@@ -865,7 +883,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     unsafe {
         uav_barrier(l);
         l.SetComputeRootSignature(&pass.root);
-        l.SetComputeRoot32BitConstants(0, 13, words.as_ptr().cast(), 0);
+        l.SetComputeRoot32BitConstants(0, 14, words.as_ptr().cast(), 0);
         l.SetComputeRootDescriptorTable(1, views.depth);
         l.SetComputeRootDescriptorTable(2, views.image);
         l.SetComputeRootUnorderedAccessView(3, pass.cells.GetGPUVirtualAddress());

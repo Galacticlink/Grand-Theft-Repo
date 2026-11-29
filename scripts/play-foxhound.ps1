@@ -129,6 +129,8 @@ if ($env:JULIO_PROFILE) { $settings.VICTORY_PROFILE = $env:JULIO_PROFILE }
 if ($env:JULIO_BENCH) { $settings.VICTORY_KEYS = '10:Enter,15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,65:Enter,70:Enter,75:Enter,80:Enter,85:Enter,90:Enter,95:Enter,100:Enter,105:Enter,110:Enter,115:Enter,120:Enter,125:Enter,130:Enter,135:Enter,140:Enter,145:Enter,150:Enter,155:Enter,160:Enter,165:Enter,170:Enter' }
 # Fog no brighter than the light around (the jail cell flashbanged at 1.5).
 $settings.VICTORY_AMBIENT_AIR = '1.0'
+# No milky fog where the room is darker than its recent history (El1xr / trustno1 #1930).
+$settings.VICTORY_AMBIENT_AIR_LOCAL = '1'
 # The game's window starts maximized (F1 or the window's own button can restore it).
 $settings.VICTORY_WINDOW_MAXIMIZED = '1'
 
