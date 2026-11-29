@@ -1087,8 +1087,18 @@ fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exp
     inputs.extend(tags.iter_mut().map(|t| std::ptr::from_ref(&t.base)));
     // SAFETY: an open command list; inputs that live through the call.
     let code = unsafe { (sl.evaluate_feature)(abi::FEATURE_DLSS, token, inputs.as_ptr(), inputs.len() as u32, list) };
-    if code != 0 {
+    // 39, "warning: out of VRAM", is an evaluation recorded with the card's
+    // memory past its budget: done, not failed. Taken as a failure the
+    // title's list state was not set again after Streamline's passes and
+    // frame generation stopped after menus (trustno1-coder/VIctory-NVIDIA
+    // 374806cad, #788; cxchhh/victory-gta6 861a63eac).
+    const OUT_OF_VRAM: i32 = 39;
+    if code != 0 && code != OUT_OF_VRAM {
         return Err(format!("slEvaluateFeature: {} ({code})", abi::result_name(code)));
+    }
+    if code == OUT_OF_VRAM {
+        static TOLD: std::sync::Once = std::sync::Once::new();
+        TOLD.call_once(|| tracing::warn!("DLSS: an upscaling recorded with the card's memory past its budget (39, warning: out of VRAM): DLSS goes on"));
     }
     if let Some(began) = began {
         spent(T_UPSCALE, began);
