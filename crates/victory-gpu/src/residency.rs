@@ -265,23 +265,30 @@ mod tests {
 /// 2^36, 2^36 to 2^40, the layer's upload arenas and heaps from 2^40 up), and
 /// the layer's own counts. Julio (2026-11-28): RAM keeps going up past 30 GB
 /// of 32 in play, and no line said what grew.
+///
+/// On a low-priority thread of its own: walking some 100,000 regions takes
+/// tens of milliseconds, which the submitting thread (where the sweep that
+/// calls this runs) must not spend.
 fn census() {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    static EVERY: OnceLock<u64> = OnceLock::new();
-    let every = *EVERY.get_or_init(|| {
-        std::env::var("VICTORY_RAM_CENSUS_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(30)
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let every = std::env::var("VICTORY_RAM_CENSUS_S").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(30);
+        if every == 0 {
+            return;
+        }
+        let _ = std::thread::Builder::new().name("victory-ram-census".into()).spawn(move || {
+            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST};
+            // SAFETY: this thread's own priority.
+            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(every));
+                census_line();
+            }
+        });
     });
-    if every == 0 {
-        return;
-    }
-    let now = crate::host::coarse_ms();
-    let next = NEXT.load(Ordering::Relaxed);
-    if now < next || NEXT.compare_exchange(next, now + every * 1000, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-        return;
-    }
-    if next == 0 {
-        return;
-    }
+}
+
+fn census_line() {
     let (private, working) = process_bytes();
     let ([by_kind, by_place, regions], biggest) = committed();
     let biggest: Vec<String> = biggest.iter().map(|(base, bytes, protect)| format!("{base:#x}:{}MB:{protect:#x}", bytes >> 20)).collect();
