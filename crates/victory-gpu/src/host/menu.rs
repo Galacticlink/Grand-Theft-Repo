@@ -139,7 +139,7 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_SHOW_AFTER", label: "SHOW AFTER", values: ON_OFF, live: false },
     Item { page: 5, var: "VICTORY_ASK_FIRST", label: "ASK FIRST (FASTER)", values: &[("", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_PIPELINE_WAIT_MS", label: "SHADER WAIT MS", values: &[("", "500"), ("1000", "1000"), ("10000", "10000"), ("0", "0 SKIP")], live: false },
-    Item { page: 5, var: "VICTORY_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("196608", "196608 (FACES)"), ("131072", "131072"), ("262144", "262144"), ("524288", "524288")], live: false },
+    Item { page: 5, var: "VICTORY_DYNAMIC_SLOTS", label: "DESCRIPTOR SLOTS", values: &[("196608", "196608 (FACES)"), ("131072", "131072"), ("262144", "262144"), ("393216", "393216 (FEWER DROPS)"), ("524288", "524288")], live: false },
     Item { page: 5, var: "VICTORY_CARD_BUFFERS_MB", label: "CARD BUFFERS MB", values: &[("", "AUTO"), ("512", "512"), ("1024", "1024"), ("1536", "1536"), ("2048", "2048")], live: false },
 ];
 
