@@ -76,7 +76,6 @@ fn build() -> [u8; 32] {
             "VICTORY_MESH_OUTPUT_STRICT",
             "VICTORY_BVH_FENCES",
             "VICTORY_BVH_BOUNDS",
-            "VICTORY_NAN_SCRUB",
             "VICTORY_THREAD_TICKET",
             // Whether the water light's tile lists take a slot a lane on 32-lane hosts.
             "VICTORY_WATER_TILE_SLOTS",
