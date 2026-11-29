@@ -692,6 +692,21 @@ pub(crate) enum Rule {
 /// none starts closer than 0x2000 to the one before it.)
 const HEAD: u64 = 4096;
 
+/// Under [`Rule::Start`], whether two views clash: the later-starting one
+/// begins inside the head of the earlier one, that is within its first
+/// [`HEAD`] bytes or, if it is shorter, within all of it. The title packs
+/// its smallest textures one after another (256-byte colour tables, sixteen
+/// in a 4 KiB block): they all begin within [`HEAD`] of each other yet share
+/// no byte. Under the plain distance test each one written nulled its
+/// neighbours (far buildings, whose walls take their tint from such tables,
+/// drew black). After VIctory-Neo 71add4c (its head rule only: see `note`
+/// for views at address 0).
+fn heads_meet(a: u64, a_end: u64, b: u64, b_end: u64) -> bool {
+    let (first, first_end, second) = if a <= b { (a, a_end, b) } else { (b, b_end, a) };
+    let head = HEAD.min(first_end.saturating_sub(first));
+    second < first.saturating_add(head)
+}
+
 impl Spans {
     /// The bytes of title memory a placed texture with the resource
     /// description `desc` takes (`crate::resource::placed_bytes`).
@@ -729,6 +744,11 @@ impl Spans {
             return Vec::new();
         }
         self.forget(index);
+        // (Views at address 0 are noted as any: they make one another
+        // stale. Left out, as in VIctory-Neo 71add4c, their slots kept views
+        // of no memory, and host copies made for them took the card's memory
+        // past its budget within a minute of the world: run lt1, 18 GB of 11,
+        // the run ended with a host list that would not close.)
         if end <= start {
             return Vec::new();
         }
@@ -5167,31 +5187,21 @@ fn make_twinned(
 }
 
 /// The view `desc` of a texture, of a host copy of its levels from `base`
-/// on (`crate::resource::held_only`), which has `own_mips` levels. What it
-/// shows of larger ones, if any, is left out.
-///
-/// A view of one 2D texture as an array of one slice is moved the same way,
-/// and the view keeps to the levels the host copy has: left as the title
-/// gave them, such a view named levels a host copy cut at `base` does not
-/// hold, and a view past the resource's levels is not a valid one. After
-/// Belobug's e9428969 (RX 9070 XT fixes). On by default;
-/// `VICTORY_HELD_VIEW_FIT=0` moves only plain 2D views, as before.
-fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32, own_mips: u32) {
-    let fit = crate::toggled!("VICTORY_HELD_VIEW_FIT");
-    let own_mips = if fit { own_mips } else { 0 };
-    let shift = |most: &mut u32, levels: &mut u32, clamp: &mut f32| {
+/// on (`crate::resource::held_only`, or made small for want of room:
+/// `crate::resource::make_small`), which has `levels` levels. What it shows
+/// of larger ones is left out: a view that starts above the copy starts at
+/// its level 0 and shows as many levels fewer, never more than the copy
+/// has (a view past them the host refuses, and the slot read nothing). Of a
+/// 2D view or a 2D array view (the title views 2D textures either way).
+fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32, levels: u32) {
+    let levels = levels.max(1);
+    let shift = |most: &mut u32, mips: &mut u32, min_lod: &mut f32| {
         let lost = base.saturating_sub(*most);
-        *most = most.saturating_sub(base);
-        if own_mips > 0 {
-            *most = (*most).min(own_mips - 1);
+        *most = most.saturating_sub(base).min(levels - 1);
+        if *mips != u32::MAX {
+            *mips = mips.saturating_sub(lost).max(1).min(levels - *most);
         }
-        if *levels != u32::MAX {
-            *levels = levels.saturating_sub(lost).max(1);
-            if own_mips > 0 {
-                *levels = (*levels).min(own_mips - *most).max(1);
-            }
-        }
-        *clamp = (*clamp - base as f32).max(0.0);
+        *min_lod = (*min_lod - base as f32).max(0.0);
     };
     match desc.ViewDimension {
         D3D12_SRV_DIMENSION_TEXTURE2D => {
@@ -5199,7 +5209,7 @@ fn from_base(desc: &mut D3D12_SHADER_RESOURCE_VIEW_DESC, base: u32, own_mips: u3
             let t = unsafe { &mut desc.Anonymous.Texture2D };
             shift(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
         }
-        D3D12_SRV_DIMENSION_TEXTURE2DARRAY if fit => {
+        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => {
             // SAFETY: the member its dimension says.
             let t = unsafe { &mut desc.Anonymous.Texture2DArray };
             shift(&mut t.MostDetailedMip, &mut t.MipLevels, &mut t.ResourceMinLODClamp);
@@ -5840,7 +5850,7 @@ mod tests {
         let view = |first, levels, clamp| {
             let mut desc = srv_desc(&[98, 4, 5768, 0, first, levels, 0, 0, 0, 0]);
             desc.Anonymous.Texture2D.ResourceMinLODClamp = clamp;
-            from_base(&mut desc, 3, 10);
+            from_base(&mut desc, 3, 9);
             // SAFETY: the member its dimension says.
             let t = unsafe { desc.Anonymous.Texture2D };
             (t.MostDetailedMip, t.MipLevels, t.ResourceMinLODClamp)
@@ -5849,6 +5859,42 @@ mod tests {
         assert_eq!(view(5, u32::MAX, 5.5), (2, u32::MAX, 2.5));
         // (Two levels the copy has not.)
         assert_eq!(view(1, 4, 0.0), (0, 2, 0.0));
+        // Never more levels than the copy has (9).
+        assert_eq!(view(3, 12, 0.0), (0, 9, 0.0));
+        // A copy made small for want of room (`resource::make_small`): the
+        // title's level 8 on, 4 levels; a view of the whole texture shows
+        // all of it, one of its last level that one.
+        let small = |first, levels| {
+            let mut desc = srv_desc(&[98, 4, 5768, 0, first, levels, 0, 0, 0, 0]);
+            from_base(&mut desc, 8, 4);
+            // SAFETY: the member its dimension says.
+            let t = unsafe { desc.Anonymous.Texture2D };
+            (t.MostDetailedMip, t.MipLevels)
+        };
+        assert_eq!(small(0, 12), (0, 4));
+        assert_eq!(small(0, u32::MAX), (0, u32::MAX));
+        assert_eq!(small(11, 1), (3, 1));
+        assert_eq!(small(13, 1), (3, 1), "past the copy: its last level");
+        // A 2D array view of it shifts the same way.
+        let mut array = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_BC7_UNORM,
+            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
+            Shader4ComponentMapping: 5768,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2DArray: D3D12_TEX2D_ARRAY_SRV {
+                    MostDetailedMip: 2,
+                    MipLevels: 10,
+                    FirstArraySlice: 0,
+                    ArraySize: 1,
+                    PlaneSlice: 0,
+                    ResourceMinLODClamp: 0.0,
+                },
+            },
+        };
+        from_base(&mut array, 8, 4);
+        // SAFETY: the member its dimension says.
+        let t = unsafe { array.Anonymous.Texture2DArray };
+        assert_eq!((t.MostDetailedMip, t.MipLevels), (0, 4));
     }
 
     /// 2D textures and arrays have a neutral stand-in, others a null view.
@@ -5873,6 +5919,59 @@ mod tests {
             assert!(neutral_for(&view(8), at).is_none());
             assert!(host.device.GetDeviceRemovedReason().is_ok());
         }
+    }
+
+    /// Memory past the levels a slot's view shows is not its texture's.
+    #[test]
+    fn packed_little_textures_leave_their_neighbours_alone() {
+        let mut spans = Spans::default();
+        assert_eq!(spans.rule, Rule::Start);
+        // Four 512-byte textures one after another in one 4 KiB block.
+        let base = 0x7_2000_0000u64;
+        let little = |n: u64| (base + n * 0x200, base + n * 0x200 + 0x200);
+        for n in 0..4u32 {
+            let (a, b) = little(u64::from(n));
+            assert!(spans.note(10 + n, a, b, true).is_empty(), "texture {n}");
+        }
+        // Each written again: still nobody else made stale.
+        for n in (0..4u32).rev() {
+            let (a, b) = little(u64::from(n));
+            assert!(spans.note(10 + n, a, b, true).is_empty());
+        }
+        assert_eq!(spans.slots_at(little(2).0), vec![12]);
+        // A view starting inside one of them (not at its start) takes its
+        // place, and only its while it ends inside it too; one reaching into
+        // the next takes that one's as well.
+        assert_eq!(spans.note(20, little(1).0 + 0x40, little(1).0 + 0x1c0, true), vec![11]);
+        assert_eq!(spans.note(21, little(2).0 + 0x40, little(2).0 + 0x240, true), vec![12, 13]);
+        assert_eq!(spans.slots_at(little(0).0), vec![10]);
+        // A large texture keeps its whole 4 KiB head: a view 2 KiB in is
+        // inside it, one 8 KiB in is not.
+        let big = 0x7_3000_0000u64;
+        assert!(spans.note(30, big, big + 0x40000, true).is_empty());
+        assert_eq!(spans.note(31, big + 0x800, big + 0x40800, true), vec![30]);
+        assert!(spans.note(32, big + 0x2000, big + 0x42000, true).is_empty());
+    }
+
+    /// Views of address 0 still make one another stale (they all begin at
+    /// 0, inside one another's heads), as before the head rule.
+    #[test]
+    fn views_of_address_zero_still_clash() {
+        let mut spans = Spans::default();
+        assert!(spans.note(1, 0, 0x2000, true).is_empty());
+        assert_eq!(spans.note(2, 0, 0x100, true), vec![1]);
+    }
+
+    /// The head rule's test: the later view begins within the earlier one's
+    /// first 4 KiB, or within all of it if it is shorter.
+    #[test]
+    fn heads_meet_inside_the_shorter_head() {
+        assert!(heads_meet(0x1000, 0x5000, 0x1800, 0x2000));
+        assert!(heads_meet(0x1800, 0x2000, 0x1000, 0x5000), "either order");
+        assert!(!heads_meet(0x1000, 0x5000, 0x2000, 0x3000), "past the 4 KiB head");
+        assert!(!heads_meet(0x1000, 0x1100, 0x1100, 0x1200), "right after a short one");
+        assert!(heads_meet(0x1000, 0x1100, 0x10ff, 0x1200));
+        assert!(heads_meet(0x1000, 0x1100, 0x1000, 0x1080), "the same start");
     }
 
     /// Memory past the levels a slot's view shows is not its texture's.
@@ -7147,5 +7246,20 @@ mod bake_flip_tests {
         assert_eq!(cb1(), None);
         drop(cb2);
         assert!(take_pending_list_flip(id2).is_none(), "dropping uncalled closure cleans up entry");
+    }
+
+    /// The census sorts a texture by its last read: under 2 s, 10 s, 60 s,
+    /// longer, never seen read.
+    #[test]
+    fn the_census_sorts_textures_by_their_last_read() {
+        use super::census_bucket;
+        assert_eq!(census_bucket(Some(0), 30), 0);
+        assert_eq!(census_bucket(Some(59), 30), 0);
+        assert_eq!(census_bucket(Some(60), 30), 1);
+        assert_eq!(census_bucket(Some(299), 30), 1);
+        assert_eq!(census_bucket(Some(300), 30), 2);
+        assert_eq!(census_bucket(Some(1800), 30), 3);
+        assert_eq!(census_bucket(None, 30), 4);
+        assert_eq!(census_bucket(Some(10), 0), 2, "no frame rate: taken as one a second, 10 s");
     }
 }

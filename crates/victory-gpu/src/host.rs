@@ -9877,6 +9877,51 @@ impl Meter {
                         line as f64 * 100.0 / budget.max(1) as f64,
                         if weighed < line { "room" } else { "no room, new textures wait" }
                     );
+                    {
+                        let s = crate::resource::SMALL_COUNTS.each_ref().map(|n| n.load(Ordering::Relaxed));
+                        let w = crate::resource::SMALL_WHY.each_ref().map(|n| n.load(Ordering::Relaxed));
+                        let v = crate::resource::SMALL_NO_VIEW.each_ref().map(|n| n.load(Ordering::Relaxed));
+                        if s[0] > 0 || w.iter().any(|&n| n > 0) {
+                            tracing::info!(
+                                "textures made from their small levels for want of room (VICTORY_SMALL_WHEN_FULL), since the \
+                                 start: {}, grown to their levels since {}, gone before they grew {}; waiting to grow now {}; \
+                                 not made small: switch off {}, not filled by the title {}, not placed {}, an alias {}, refused \
+                                 {}, no smaller level {}, the pass's count reached {}, the card past 97 % {}, no texture view {} \
+                                 (none {}, of a buffer {}, unordered {}, other {}); shown from the host copy they had {}; made \
+                                 whole, small whole {}",
+                                s[0],
+                                s[1],
+                                s[2],
+                                crate::resource::small_waiting(),
+                                w[0],
+                                w[1],
+                                w[2],
+                                w[3],
+                                w[5],
+                                w[6],
+                                w[7],
+                                w[8],
+                                w[9],
+                                v[0],
+                                v[1],
+                                v[2],
+                                v[3],
+                                w[4],
+                                crate::resource::SMALL_COUNTS_WHOLE.load(Ordering::Relaxed)
+                            );
+                        }
+                        let k = crate::resource::SHRINK_COUNTS.each_ref().map(|n| n.load(Ordering::Relaxed));
+                        if k[0] > 0 {
+                            tracing::info!(
+                                "textures made small as not read lately (VICTORY_SHRINK_UNREAD), since the start: {} giving up \
+                                 {} MB, grown back after a read {}; host copies taken out and not let go yet {} MB",
+                                k[0],
+                                k[1] >> 20,
+                                k[2],
+                                crate::resource::replaced_bytes() >> 20
+                            );
+                        }
+                    }
                 }
                 let [looks, mapped, same, staged, all, made, views] =
                     [0, 1, 2, 3, 4, 5, 6].map(|i| crate::draw::HEAP_TEXTURE_NANOS[i].swap(0, Ordering::Relaxed) / 1_000_000);
@@ -10452,6 +10497,10 @@ impl Host {
             #[cfg(feature = "diagnostics")]
             crate::replay::record::present(texture, state);
             let mut showing = crate::timeline::span("the host's Present");
+            // Diagnostics: where this thread is inside the Present (frame
+            // generation's pacing, the swap chain) is sampled too.
+            #[cfg(all(windows, feature = "diagnostics"))]
+            crate::timeline::title_thread();
             // Frame generation: the frame's markers, constants and tags.
             let presenting = crate::streamline::present_begins(
                 frame,

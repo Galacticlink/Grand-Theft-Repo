@@ -337,8 +337,8 @@ pub(crate) fn polled(at: usize, value: u64) {
     });
 }
 
-/// Threads of the title's that submit or present.
-static TITLES: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+/// Threads of the title's that submit or present, and ours that runs the host's Present.
+static TITLES: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
 
 /// This thread is one of the title's that submit: what it does is sampled.
 #[inline(always)]
@@ -356,12 +356,91 @@ pub(crate) fn title_thread() {
     }
 }
 
-/// Looks every quarter of a millisecond where the title's submitting threads
-/// are, while the recording goes on: what they do outside our calls (a loop
-/// on a value in memory has no event of its own).
+/// The title's threads sampled besides those that submit: the busiest by
+/// processor cycles, chosen again every quarter of a second.
+const BUSIEST: usize = 6;
+
+/// Where a thread stopped in a loop on a value in memory (`mwaitx`, which
+/// the loader replaced by `pause` and a no-op, `f3 90 90`), the address the
+/// loop reads: from the load that follows it (`mov r64, [base + disp]`), its
+/// base register's value. 0: not in such a loop, or the load not seen.
+///
+/// # Safety
+/// `rip` is in the title's code, which stays mapped and readable.
+unsafe fn watched(rip: usize, regs: &[u64; 16]) -> u64 {
+    let byte = |a: usize| unsafe { (a as *const u8).read_volatile() };
+    // The loop: `pause; nop` and a load at most 16 bytes after it.
+    let Some(site) = (0..16usize)
+        .map(|back| rip.wrapping_sub(back))
+        .find(|&s| byte(s) == 0xf3 && byte(s + 1) == 0x90 && byte(s + 2) == 0x90)
+    else {
+        return 0;
+    };
+    let mut at = site + 3;
+    let rex = byte(at);
+    let rex = if rex & 0xf0 == 0x40 {
+        at += 1;
+        rex
+    } else {
+        0
+    };
+    if rex & 8 == 0 || byte(at) != 0x8b {
+        return 0;
+    }
+    let modrm = byte(at + 1);
+    let (mode, rm) = (modrm >> 6, modrm & 7);
+    if mode == 3 || rm == 4 || (mode == 0 && rm == 5) {
+        return 0;
+    }
+    let base = regs[usize::from(rm) + if rex & 1 != 0 { 8 } else { 0 }];
+    let disp = match mode {
+        1 => i64::from(byte(at + 2) as i8),
+        2 => i64::from(i32::from_le_bytes([byte(at + 2), byte(at + 3), byte(at + 4), byte(at + 5)])),
+        _ => 0,
+    };
+    base.wrapping_add(disp as u64)
+}
+
+/// Whether `at` is in a module of the title's (`victory-image-*`), at least
+/// 16 bytes past its start (its headers come first); `modules` keeps what
+/// was found of each module.
+fn title_code(modules: &mut Vec<(usize, bool)>, at: usize) -> bool {
+    use windows_sys::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+        GetModuleHandleExW,
+    };
+    let mut module = std::ptr::null_mut();
+    // SAFETY: a lookup by address, its reference count left alone.
+    let found = unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            at as *const u16,
+            &mut module,
+        )
+    } != 0;
+    if !found || module.is_null() || at < module as usize + 16 {
+        return false;
+    }
+    if let Some(&(_, title)) = modules.iter().find(|m| m.0 == module as usize) {
+        return title;
+    }
+    let mut name = [0u16; 520];
+    // SAFETY: the buffer and its length.
+    let len = unsafe { GetModuleFileNameW(module, name.as_mut_ptr(), name.len() as u32) } as usize;
+    let title = String::from_utf16_lossy(&name[..len.min(name.len())]).contains("victory-image-");
+    modules.push((module as usize, title));
+    title
+}
+
+/// Looks every half millisecond where the title's submitting threads and its
+/// busiest ones are, while the recording goes on: what they do outside our
+/// calls (a loop on a value in memory has no event of its own; [`watched`]
+/// names the value).
 fn sample() {
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, CONTEXT_CONTROL_AMD64, GetThreadContext};
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        CONTEXT, CONTEXT_CONTROL_AMD64, CONTEXT_INTEGER_AMD64, GetThreadContext,
+    };
     use windows_sys::Win32::System::Threading::{
         OpenThread, ResumeThread, SuspendThread, THREAD_GET_CONTEXT, THREAD_SUSPEND_RESUME,
     };
@@ -369,12 +448,25 @@ fn sample() {
     #[repr(C, align(16))]
     struct Aligned(CONTEXT);
     let mut open: Vec<(u32, *mut std::ffi::c_void)> = Vec::new();
+    let mut modules: Vec<(usize, bool)> = Vec::new();
+    let mut busiest: Vec<u32> = Vec::new();
+    let mut before = super::report::Threads::now();
+    let mut chosen = 0u64;
     while on() {
-        for place in &TITLES {
-            let id = place.load(Ordering::Relaxed);
-            if id == 0 {
-                continue;
+        if ticks().saturating_sub(chosen) >= frequency() / 4 {
+            let now = super::report::Threads::now();
+            busiest = now.busiest_titles(&before, BUSIEST);
+            before = now;
+            chosen = ticks();
+        }
+        let submitting = TITLES.iter().map(|p| p.load(Ordering::Relaxed)).filter(|&id| id != 0);
+        let mut ids: Vec<u32> = submitting.collect();
+        for &id in &busiest {
+            if !ids.contains(&id) {
+                ids.push(id);
             }
+        }
+        for id in ids {
             let thread = match open.iter().find(|o| o.0 == id) {
                 Some(o) => o.1,
                 None => {
@@ -392,9 +484,9 @@ fn sample() {
             // this process and runs on before anything here allocates or
             // locks; its stack is read from its pointer to the end of that
             // page alone.
-            let at = unsafe {
+            let (at, regs) = unsafe {
                 let mut context = Aligned(std::mem::zeroed());
-                context.0.ContextFlags = CONTEXT_CONTROL_AMD64;
+                context.0.ContextFlags = CONTEXT_CONTROL_AMD64 | CONTEXT_INTEGER_AMD64;
                 if SuspendThread(thread) == u32::MAX {
                     continue;
                 }
@@ -407,7 +499,20 @@ fn sample() {
                     }
                 }
                 ResumeThread(thread);
-                if known { context.0.Rip as usize } else { 0 }
+                let c = &context.0;
+                let regs = [
+                    c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsp, c.Rbp, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15,
+                ];
+                let rip = c.Rip as usize;
+                (if known { rip } else { 0 }, regs)
+            };
+            // Only in the title's code (a module of its own, `victory-image-*`):
+            // a loop of its own, its bytes mapped and readable.
+            let watch = if at != 0 && title_code(&mut modules, at) {
+                // SAFETY: as `title_code` found.
+                unsafe { watched(at, &regs) }
+            } else {
+                0
             };
             let t = ticks();
             // What lies near the instruction may be a return address; where
@@ -417,9 +522,9 @@ fn sample() {
             for (frame, word) in frames.iter_mut().zip(near) {
                 *frame = word;
             }
-            put_of(id, Kind::Sample, "a sample", (t, t), at as u64, 0, keep(frames));
+            put_of(id, Kind::Sample, "a sample", (t, t), at as u64, watch, keep(frames));
         }
-        let until = ticks() + frequency() / 4000;
+        let until = ticks() + frequency() / 2000;
         while ticks() < until {
             std::hint::spin_loop();
         }
@@ -672,7 +777,7 @@ pub(super) fn stood_at(object: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, watched};
 
     #[test]
     fn a_timeline_is_asked_for_by_seconds_frames_and_a_file() {
@@ -680,5 +785,28 @@ mod tests {
         assert_eq!(parse("120+130.5,20,D:/a,b.json"), (Some((vec![120.0, 130.5], 20)), "D:/a,b.json"));
         assert_eq!(parse("D:/a,1,2.json"), (None, "D:/a,1,2.json"));
         assert_eq!(parse("D:/a.json"), (None, "D:/a.json"));
+    }
+
+    /// The title's fence wait: `pause; nop` where `mwaitx` was, then
+    /// `mov rdx, [rdi]`; `mov rax, [r14 + 0x10]`; elsewhere, nothing.
+    #[test]
+    fn a_loop_on_memory_names_what_it_reads() {
+        let mut regs = [0u64; 16];
+        regs[7] = 0x1000; // rdi
+        regs[14] = 0x2000; // r14
+        // Sixteen bytes ahead of the loops: what is looked back at is inside.
+        let mut code = [0x90u8; 48];
+        code[16..26].copy_from_slice(&[0xf3, 0x90, 0x90, 0x48, 0x8b, 0x17, 0x48, 0x83, 0xfa, 0xff]);
+        code[26..33].copy_from_slice(&[0xf3, 0x90, 0x90, 0x49, 0x8b, 0x46, 0x10]);
+        let base = code.as_ptr() as usize;
+        // SAFETY: every address read (16 back, 10 on) is inside `code`.
+        unsafe {
+            assert_eq!(watched(base + 18, &regs), 0x1000);
+            assert_eq!(watched(base + 22, &regs), 0x1000);
+            assert_eq!(watched(base + 28, &regs), 0x2010);
+        }
+        let plain = [0x90u8; 40];
+        // SAFETY: inside `plain`.
+        assert_eq!(unsafe { watched(plain.as_ptr() as usize + 20, &regs) }, 0);
     }
 }

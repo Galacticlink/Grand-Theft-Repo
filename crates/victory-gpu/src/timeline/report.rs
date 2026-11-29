@@ -84,6 +84,21 @@ impl Threads {
     }
 }
 
+impl Threads {
+    /// The `n` threads of the title's (no name of ours, or `title-main`)
+    /// that ran the most processor cycles since `before`, busiest first.
+    pub(super) fn busiest_titles(&self, before: &Threads, n: usize) -> Vec<u32> {
+        let mut ran: Vec<(u64, u32)> = self
+            .all
+            .iter()
+            .filter(|(_, (_, name, _))| name.is_empty() || name == "title-main")
+            .map(|(&id, &(cycles, _, _))| (cycles.saturating_sub(before.all.get(&id).map_or(cycles, |b| b.0)), id))
+            .collect();
+        ran.sort_unstable_by(|a, b| b.cmp(a));
+        ran.into_iter().filter(|r| r.0 > 0).take(n).map(|r| r.1).collect()
+    }
+}
+
 /// Names of addresses.
 pub(super) struct Names {
     known: HashMap<usize, String>,
@@ -726,9 +741,10 @@ pub(super) fn chrome(
                 let stack: Vec<String> = stack.iter().take_while(|a| **a != 0).map(|a| format!("{a:#x}")).collect();
                 write!(
                     out,
-                    ",\n{{\"ph\":\"i\",\"s\":\"t\",\"pid\":{pid},\"tid\":{tid},\"ts\":{ts:.1},\"cat\":\"sample\",\"name\":\"{}\",\"args\":{{\"at\":\"{:#x}\",\"stack\":\"{}\"}}}}",
+                    ",\n{{\"ph\":\"i\",\"s\":\"t\",\"pid\":{pid},\"tid\":{tid},\"ts\":{ts:.1},\"cat\":\"sample\",\"name\":\"{}\",\"args\":{{\"at\":\"{:#x}\",\"watch\":\"{:#x}\",\"stack\":\"{}\"}}}}",
                     escaped(&names.of(e.a as usize)),
                     e.a,
+                    e.b,
                     stack.join(" ")
                 )?;
             }
