@@ -119,7 +119,14 @@ pub(crate) fn refresh() {
                 frame = crate::frame::current(),
                 physical_free_mib = physical >> 20,
                 available_commit_mib = commit >> 20,
-                buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
+                buffer_copies_in_pc_mib = copies[0] >> 20,
+        buffer_copies_in_pc = copies[1],
+        window_copies_in_pc_mib = copies[2] >> 20,
+        window_copies_in_pc = copies[3],
+        view_copies_mib = copies[4] >> 20,
+        copies_with_card_side_mib = copies[6] >> 20,
+        in_place_mib = copies[7] >> 20,
+        buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
                 texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
                 spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,
                 game_filled_gpu_texture_mib = crate::resource::KINDS[1].load(Ordering::Relaxed) >> 20,
@@ -291,6 +298,7 @@ fn census() {
 fn census_line() {
     let (private, working) = process_bytes();
     let ([by_kind, by_place, regions], biggest) = committed();
+    let copies = crate::shadow::pc_copies();
     let biggest: Vec<String> = biggest.iter().map(|(base, bytes, protect)| format!("{base:#x}:{}MB:{protect:#x}", bytes >> 20)).collect();
     tracing::info!(
         frame = crate::frame::current(),
@@ -310,6 +318,13 @@ fn census_line() {
         private_plain_mib = regions[3] >> 20,
         private_allocations = regions[4],
         biggest = ?biggest,
+        buffer_copies_in_pc_mib = copies[0] >> 20,
+        buffer_copies_in_pc = copies[1],
+        window_copies_in_pc_mib = copies[2] >> 20,
+        window_copies_in_pc = copies[3],
+        view_copies_mib = copies[4] >> 20,
+        copies_with_card_side_mib = copies[6] >> 20,
+        in_place_mib = copies[7] >> 20,
         buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
         texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
         spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,

@@ -102,6 +102,7 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: STAGES, live: false },
     Item { page: 5, var: "VICTORY_CARD_BUFFERS_MIN_KB", label: "CARD COMPARES FROM KB", values: &[("64", "64"), ("1024", "1024")], live: false },
     Item { page: 5, var: "VICTORY_CARD_CPU_HEAP", label: "PAGEABLE COPIES (LESS RAM)", values: &[("1", "ON"), ("0", "OFF")], live: false },
+    Item { page: 5, var: "VICTORY_INPLACE", label: "GAME MEMORY IN PLACE (LESS RAM)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 5, var: "VICTORY_RESIDENCY_HIGH", label: "KEEP TARGETS ON CARD", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 5, var: "VICTORY_ROOM_REAL", label: "TEXTURE ROOM GUARD", values: &[("", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_MENU_MEMORY", label: "MEMORY PROFILE", values: &[("", "AUTO"), ("low", "LOW RAM/VRAM"), ("normal", "NORMAL")], live: false },

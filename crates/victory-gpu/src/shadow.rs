@@ -6152,3 +6152,35 @@ mod arena_card_tests {
         assert!(!take_under(&windows, 1, 1 << 30));
     }
 }
+
+/// For the RAM census (`crate::residency`): bytes and counts of the copies
+/// of title memory, by where the side shaders read lies. `[0..2]` title
+/// buffers' copies in the PC's memory, `[2..4]` windows of title memory
+/// outside buffers in the PC's memory, `[4..6]` copies of single views
+/// ([`exact`]), `[6]` copies with a side in the card's memory (their CPU
+/// side is in the PC's too), `[7]` title memory in place (no copy).
+pub(crate) fn pc_copies() -> [u64; 8] {
+    let mut out = [0u64; 8];
+    let mut count = |s: &Shadow, at: usize| {
+        if s.place.is_some() {
+            out[7] += s.len;
+        } else if s.card.is_some() || s.mapped {
+            out[6] += s.len;
+        } else {
+            out[at] += s.len;
+            out[at + 1] += 1;
+        }
+    };
+    for entry in BUFFERS.read().unwrap_or_else(|e| e.into_inner()).values() {
+        if let Some(s) = &entry.shadow {
+            count(s, 0);
+        }
+    }
+    for s in LOOSE.read().unwrap_or_else(|e| e.into_inner()).values() {
+        count(s, 2);
+    }
+    for (s, _) in EXACT.lock().unwrap_or_else(|e| e.into_inner()).1.values() {
+        count(s, 4);
+    }
+    out
+}
