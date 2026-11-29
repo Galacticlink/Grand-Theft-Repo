@@ -3880,11 +3880,11 @@ impl State {
     fn sky_miss_left_out(&self, p: &HostPipeline) -> bool {
         static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         !*KEEP.get_or_init(|| crate::switch::on("VICTORY_RAYMISS_KEEP"))
-            // With the structures built, rays that find nothing are real misses (the bound in
-            // `crate::ambient` keeps them dim indoors).
-            && !crate::pipeline::builder_runs()
             && p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
             && matches!(self.miss_layer(p), crate::ambient::MISS_OPAQUE | crate::ambient::MISS_ALPHA)
+            // With the structures built, rays that find nothing are real misses (the bound in
+            // `crate::ambient` keeps them dim indoors). Asked last: it takes a lock.
+            && !crate::pipeline::builder_runs()
     }
 
     /// The stand-in for the indirect light after a dispatch of `p`
