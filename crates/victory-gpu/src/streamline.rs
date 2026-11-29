@@ -2166,7 +2166,7 @@ pub(crate) fn set_sharpness(value: f32) {
 }
 
 #[cfg(test)]
-mod tests {
+mod rearm_tests {
     use super::{REARM_TRIES, Stuck, stuck_step};
 
     const FRESH: Stuck = Stuck { count: 0, tries: 0 };
