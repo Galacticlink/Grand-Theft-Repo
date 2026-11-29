@@ -3775,6 +3775,7 @@ pub(crate) fn let_go_idle() {
 /// buffers kept for reuse and the bytes they reserve.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn memory() -> [u64; 6] {
+    #[cfg(feature = "diagnostics")]
     if census_due() {
         same_bytes();
     }
