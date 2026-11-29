@@ -105,6 +105,7 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
 
 /// Called by the once-per-second submission sweep. A failed sample keeps the last good state.
 pub(crate) fn refresh() {
+    census();
     let Some(status) = memory_status() else { return };
     let (physical, commit) = (status.ullAvailPhys, status.ullAvailPageFile);
     HEADROOM.store(physical.min(commit), Ordering::Relaxed);
@@ -256,4 +257,96 @@ mod tests {
         assert_eq!(host_texture_idle_for(7 * GIB, 32 * GIB), Some(1_000));
         assert_eq!(host_texture_idle_for(1 * GIB, 0), None);
     }
+}
+
+/// Every 30 s (`VICTORY_RAM_CENSUS_S`, 0: never) a line of where the process's
+/// memory is: its private bytes and working set, the committed bytes by
+/// kind (private, mapped, image) and by where they lie (title memory below
+/// 2^36, 2^36 to 2^40, the layer's upload arenas and heaps from 2^40 up), and
+/// the layer's own counts. Julio (2026-11-28): RAM keeps going up past 30 GB
+/// of 32 in play, and no line said what grew.
+fn census() {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    static EVERY: OnceLock<u64> = OnceLock::new();
+    let every = *EVERY.get_or_init(|| {
+        std::env::var("VICTORY_RAM_CENSUS_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(30)
+    });
+    if every == 0 {
+        return;
+    }
+    let now = crate::host::coarse_ms();
+    let next = NEXT.load(Ordering::Relaxed);
+    if now < next || NEXT.compare_exchange(next, now + every * 1000, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        return;
+    }
+    if next == 0 {
+        return;
+    }
+    let (private, working) = process_bytes();
+    let [by_kind, by_place, regions] = committed();
+    tracing::info!(
+        frame = crate::frame::current(),
+        private_mib = private >> 20,
+        working_set_mib = working >> 20,
+        committed_private_mib = by_kind[0] >> 20,
+        committed_mapped_mib = by_kind[1] >> 20,
+        committed_image_mib = by_kind[2] >> 20,
+        below_4g_mib = by_place[0] >> 20,
+        to_2_36_mib = by_place[1] >> 20,
+        to_2_40_mib = by_place[2] >> 20,
+        to_2_44_mib = by_place[3] >> 20,
+        above_mib = by_place[4] >> 20,
+        regions = regions[0],
+        buffer_mirror_span_mib = crate::shadow::live_span_bytes() >> 20,
+        texture_staging_mib = crate::texture::live_staging_bytes() >> 20,
+        spare_scratch_mib = crate::host::ALIVE[4].load(Ordering::Relaxed) >> 20,
+        other_uploads_mib = crate::host::ALIVE[7].load(Ordering::Relaxed) >> 20,
+        host_lists = crate::host::ALIVE[0].load(Ordering::Relaxed),
+        title_texture_copies_mib = crate::resource::KINDS[1].load(Ordering::Relaxed) >> 20,
+        "RAM census (VICTORY_RAM_CENSUS_S)"
+    );
+}
+
+/// The process's private bytes and working set.
+fn process_bytes() -> (u64, u64) {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+    // SAFETY: our own process and a sized structure.
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
+    (c.PagefileUsage as u64, c.WorkingSetSize as u64)
+}
+
+/// Committed bytes by kind (private, mapped, image) and by place
+/// ([`census`]), and the number of committed regions.
+fn committed() -> [[u64; 5]; 3] {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEMORY_BASIC_INFORMATION, VirtualQuery};
+    let (mut kind, mut place, mut regions) = ([0u64; 5], [0u64; 5], [0u64; 5]);
+    let mut at: usize = 0x10000;
+    let end: usize = 0x7FFF_FFFF_0000;
+    while at < end {
+        // SAFETY: an out structure of the right size; any address may be asked about.
+        let mut m: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        let got = unsafe { VirtualQuery(at as *const _, &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) };
+        if got == 0 || m.RegionSize == 0 {
+            break;
+        }
+        let base = m.BaseAddress as usize;
+        let size = m.RegionSize as u64;
+        if m.State == MEM_COMMIT {
+            regions[0] += 1;
+            let k = if m.Type == MEM_IMAGE { 2 } else if m.Type == MEM_MAPPED { 1 } else { 0 };
+            kind[k] += size;
+            let p = match base as u64 {
+                a if a < 1 << 32 => 0,
+                a if a < 1 << 36 => 1,
+                a if a < 1 << 40 => 2,
+                a if a < 1 << 44 => 3,
+                _ => 4,
+            };
+            place[p] += size;
+        }
+        at = base.saturating_add(m.RegionSize).max(at + 0x1000);
+    }
+    [kind, place, regions]
 }
