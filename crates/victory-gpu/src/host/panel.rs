@@ -97,6 +97,53 @@ fn scale(height: u32) -> u32 {
     s.clamp(1, 8)
 }
 
+/// The overlay's background opacity in percent (`VICTORY_PANEL_OPACITY`,
+/// F1 menu, live): 100, the default, copies the box as before; less draws it
+/// over the picture with that much of its dark background (the letters and
+/// the rim stay whole).
+static OPACITY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// Sets the overlay's background opacity from the F1 menu or the start.
+pub(super) fn set_opacity(value: &str) {
+    let percent = value.trim().trim_end_matches('%').parse::<u32>().unwrap_or(100).min(100);
+    OPACITY.store(percent, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn opacity() -> u32 {
+    if OPACITY.load(std::sync::atomic::Ordering::Relaxed) == u32::MAX {
+        set_opacity(&std::env::var("VICTORY_PANEL_OPACITY").unwrap_or_default());
+    }
+    OPACITY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `pixel` (one of `format`'s, as `menu::encoded` makes them) with alpha `a`
+/// (0 to 1).
+fn with_alpha(mut pixel: Vec<u8>, format: DXGI_FORMAT, a: f32) -> Vec<u8> {
+    match format {
+        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM => pixel[3] = (a * 255.0).round() as u8,
+        DXGI_FORMAT_R10G10B10A2_UNORM => {
+            let v = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]) & 0x3fff_ffff | ((a * 3.0).round() as u32) << 30;
+            pixel.copy_from_slice(&v.to_le_bytes());
+        }
+        DXGI_FORMAT_R16G16B16A16_FLOAT => {
+            pixel[6..8].copy_from_slice(&half_float(a).to_le_bytes());
+        }
+        _ => {}
+    }
+    pixel
+}
+
+/// An f32 as a half float (values 0 to 1).
+fn half_float(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    if v == 0.0 || exp <= 0 {
+        return sign;
+    }
+    sign | ((exp as u16) << 10) | ((bits >> 13) & 0x3ff) as u16
+}
+
 /// The overlay's size ([`scale`]): 0 or 2 automatic, 1 smaller, 3 larger,
 /// 4 double (`VICTORY_PANEL_SCALE`: small, normal, large, double).
 static SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
@@ -152,10 +199,11 @@ fn rainbow(t: f32) -> super::menu::Rgb {
 }
 
 /// The box as rows of `pitch` bytes (Julio, 11/27: rainbow letters on a dark box, a rainbow rim).
-fn painted(lines: &[String], scale: u32, format: DXGI_FORMAT, pitch: usize) -> Vec<u8> {
+fn painted(lines: &[String], scale: u32, format: DXGI_FORMAT, pitch: usize, opacity: u32) -> Vec<u8> {
     let (width, height) = size(scale);
     let (w, h) = (width / scale, height / scale);
     let Some(bg) = super::menu::encoded(format, [14, 10, 28]) else { return vec![0; pitch * height as usize] };
+    let bg = with_alpha(bg, format, opacity as f32 / 100.0);
     let bytes = bg.len();
     let mut cache: std::collections::HashMap<super::menu::Rgb, Vec<u8>> = std::collections::HashMap::new();
     let mut out = vec![0; pitch * height as usize];
@@ -349,6 +397,10 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
 struct Buffers {
     format: DXGI_FORMAT,
     scale: u32,
+    /// The background opacity it was painted with ([`opacity`]).
+    opacity: u32,
+    /// Below full opacity: the box as a texture, and what draws it blended.
+    blend: Option<Blend>,
     pitch: u32,
     uploads: Vec<(ID3D12Resource, *mut u8)>,
     card: ID3D12Resource,
@@ -388,11 +440,13 @@ impl Buffers {
                 .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut card)
                 .ok()?;
         }
-        Some(Buffers { format, scale, pitch, uploads, card: card?, turn: 0, fresh: false })
+        let opacity = opacity();
+        let blend = if opacity < 100 { Blend::new(host, format, width, height) } else { None };
+        Some(Buffers { format, scale, opacity, blend, pitch, uploads, card: card?, turn: 0, fresh: false })
     }
 
     fn write(&mut self, lines: &[String]) {
-        let picture = painted(lines, self.scale, self.format, self.pitch as usize);
+        let picture = painted(lines, self.scale, self.format, self.pitch as usize, self.opacity);
         self.turn = (self.turn + 1) % UPLOADS;
         // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
         unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
@@ -494,7 +548,7 @@ impl Panel {
         #[cfg(feature = "diagnostics")]
         let _ours = crate::replay::record::unrecorded();
         let scale = scale(height);
-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale) != (format, scale)) {
+        if self.buffers.as_ref().is_none_or(|b| (b.format, b.scale, b.opacity) != (format, scale, opacity())) {
             // (What the card may still read stays: a picture's size changes once or twice in a run.)
             std::mem::forget(self.buffers.take());
             self.buffers = Buffers::new(host, format, scale);
@@ -507,6 +561,15 @@ impl Panel {
         }
         let (w, h) = size(scale);
         let list = &list.list;
+        let bottom = if whole { h } else { ((CELL.1 + RIM + 1) * scale).min(h) }.min(height);
+        if let Some(blend) = &buffers.blend {
+            let fresh = std::mem::take(&mut buffers.fresh);
+            let upload = &buffers.uploads[buffers.turn].0;
+            // SAFETY: an open list and live resources; the box lies within both.
+            unsafe { blend.record(host, list, back, upload, buffers.pitch, fresh, (width, height), (w, h), bottom, format) };
+            self.cost += began.elapsed();
+            return;
+        }
         // SAFETY: an open list and live resources; the box lies within both.
         unsafe {
             if std::mem::take(&mut buffers.fresh) {
@@ -554,6 +617,187 @@ impl Panel {
     }
 }
 
+/// The box drawn over the picture with its alpha (background opacity below
+/// 100 %): a texture of it, a pipeline that blends it, a view of it and a
+/// render-target view of the swap chain's buffer.
+struct Blend {
+    texture: ID3D12Resource,
+    root: ID3D12RootSignature,
+    pso: ID3D12PipelineState,
+    views: ID3D12DescriptorHeap,
+    targets: ID3D12DescriptorHeap,
+    /// The texture has been filled once (its state is the shaders' then).
+    filled: std::cell::Cell<bool>,
+}
+
+// SAFETY: free-threaded objects, used under the presenter's lock.
+unsafe impl Send for Blend {}
+
+const BLEND_SOURCE: &str = r#"
+#define RS "RootConstants(num32BitConstants=2, b0), DescriptorTable(SRV(t0), visibility=SHADER_VISIBILITY_PIXEL)"
+Texture2D<float4> box_ : register(t0);
+cbuffer At : register(b0) { uint ox; uint oy; };
+[RootSignature(RS)]
+float4 vs(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+[RootSignature(RS)]
+float4 ps(float4 p : SV_Position) : SV_Target {
+    return box_.Load(int3(int2(p.xy) - int2(ox, oy), 0));
+}
+"#;
+
+fn blend_code(entry: windows::core::PCSTR, target: windows::core::PCSTR) -> Option<windows::Win32::Graphics::Direct3D::ID3DBlob> {
+    use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+    let mut code = None;
+    // SAFETY: the source and names live through the call.
+    unsafe {
+        D3DCompile(BLEND_SOURCE.as_ptr().cast(), BLEND_SOURCE.len(), windows::core::s!("panel"), None, None, entry, target, 0, 0, &mut code, None)
+            .ok()?;
+    }
+    code
+}
+
+impl Blend {
+    fn new(host: &Host, format: DXGI_FORMAT, width: u32, height: u32) -> Option<Blend> {
+        use windows::core::s;
+        let (vs, ps) = (blend_code(s!("vs"), s!("vs_5_1"))?, blend_code(s!("ps"), s!("ps_5_1"))?);
+        // SAFETY: plain creation; the blobs live through the calls.
+        unsafe {
+            let bytes = |b: &windows::Win32::Graphics::Direct3D::ID3DBlob| {
+                std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())
+            };
+            let device = &host.device;
+            let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&vs)).ok()?;
+            let code = |b: &windows::Win32::Graphics::Direct3D::ID3DBlob| D3D12_SHADER_BYTECODE {
+                pShaderBytecode: b.GetBufferPointer(),
+                BytecodeLength: b.GetBufferSize(),
+            };
+            let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+                pRootSignature: std::mem::transmute_copy(&root),
+                VS: code(&vs),
+                PS: code(&ps),
+                SampleMask: u32::MAX,
+                RasterizerState: D3D12_RASTERIZER_DESC { FillMode: D3D12_FILL_MODE_SOLID, CullMode: D3D12_CULL_MODE_NONE, ..Default::default() },
+                PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                NumRenderTargets: 1,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            };
+            desc.RTVFormats[0] = format;
+            let target = &mut desc.BlendState.RenderTarget[0];
+            target.BlendEnable = true.into();
+            target.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+            target.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+            target.BlendOp = D3D12_BLEND_OP_ADD;
+            target.SrcBlendAlpha = D3D12_BLEND_ZERO;
+            target.DestBlendAlpha = D3D12_BLEND_ONE;
+            target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+            target.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
+            let pso: ID3D12PipelineState = device.CreateGraphicsPipelineState(&desc).ok()?;
+            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+            let tdesc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: u64::from(width),
+                Height: height,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: format,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                ..Default::default()
+            };
+            let mut texture: Option<ID3D12Resource> = None;
+            device
+                .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &tdesc, D3D12_RESOURCE_STATE_COPY_DEST, None, &mut texture)
+                .ok()?;
+            let texture = texture?;
+            let views: ID3D12DescriptorHeap = device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: 1,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })
+                .ok()?;
+            device.CreateShaderResourceView(&texture, None, views.GetCPUDescriptorHandleForHeapStart());
+            let targets: ID3D12DescriptorHeap = device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                    NumDescriptors: 1,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                    NodeMask: 0,
+                })
+                .ok()?;
+            Some(Blend { texture, root, pso, views, targets, filled: std::cell::Cell::new(false) })
+        }
+    }
+
+    /// Records the box drawn blended onto `back` (in the copy destination
+    /// state, left in it): first the newest picture from `upload` if `fresh`.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn record(
+        &self,
+        host: &Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        upload: &ID3D12Resource,
+        pitch: u32,
+        fresh: bool,
+        (width, height): (u32, u32),
+        (w, h): (u32, u32),
+        bottom: u32,
+        format: DXGI_FORMAT,
+    ) {
+        // SAFETY: the caller's: an open list, live resources.
+        unsafe {
+            if fresh || !self.filled.get() {
+                if self.filled.get() {
+                    list.ResourceBarrier(&[transition(&self.texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST)]);
+                }
+                let from = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(upload),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                            Offset: 0,
+                            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: w, Height: h, Depth: 1, RowPitch: pitch },
+                        },
+                    },
+                };
+                let to = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(&self.texture),
+                    Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                };
+                list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                list.ResourceBarrier(&[transition(&self.texture, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
+                self.filled.set(true);
+            }
+            let rtv = self.targets.GetCPUDescriptorHandleForHeapStart();
+            host.device.CreateRenderTargetView(back, None, rtv);
+            list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+            let left = width.saturating_sub(w);
+            list.OMSetRenderTargets(1, Some(&rtv), false, None);
+            list.RSSetViewports(&[D3D12_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: width as f32, Height: height as f32, MinDepth: 0.0, MaxDepth: 1.0 }]);
+            list.RSSetScissorRects(&[windows::Win32::Foundation::RECT {
+                left: left as i32,
+                top: 0,
+                right: width.min(left + w) as i32,
+                bottom: bottom as i32,
+            }]);
+            list.SetDescriptorHeaps(&[Some(self.views.clone())]);
+            list.SetGraphicsRootSignature(&self.root);
+            list.SetPipelineState(&self.pso);
+            list.SetGraphicsRoot32BitConstants(0, 2, [left, 0u32].as_ptr().cast(), 0);
+            list.SetGraphicsRootDescriptorTable(1, self.views.GetGPUDescriptorHandleForHeapStart());
+            list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            list.DrawInstanced(3, 1, 0, 0);
+            list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,7 +830,7 @@ mod tests {
         for scale in [1, 2, 4] {
             let (width, height) = size(scale);
             let pitch = (width * 4).next_multiple_of(256) as usize;
-            let picture = painted(&lines, scale, DXGI_FORMAT_R10G10B10A2_UNORM, pitch);
+            let picture = painted(&lines, scale, DXGI_FORMAT_R10G10B10A2_UNORM, pitch, 100);
             assert_eq!(picture.len(), pitch * height as usize);
         }
     }
