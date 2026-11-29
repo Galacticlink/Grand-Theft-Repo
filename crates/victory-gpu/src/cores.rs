@@ -176,14 +176,14 @@ fn fast_of(sets: &[(u32, u8)]) -> Vec<u32> {
     fast_by_cache(sets, L3.get_or_init(l3_of_sets))
 }
 
-/// `VICTORY_FAST_CORES`: 0: no thread asks; 1: the threads a frame waits for
-/// one by one; 2 (the default): the threads they share their work with too;
+/// `VICTORY_FAST_CORES`: 0: no thread asks; 1 (the default): the threads a
+/// frame waits for one by one; 2: the threads they share their work with too;
 /// 3: those that work beside the rest as well (lists translated, descriptors
-/// made): more threads by then than the fast cores run at a time, while the
-/// slow ones stood idle.
+/// made). Shared workers stay on the scheduler by default so hybrid CPUs can
+/// use their slower cores instead of crowding the fastest class.
 fn stage() -> u32 {
     static STAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *STAGE.get_or_init(|| std::env::var("VICTORY_FAST_CORES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(2))
+    *STAGE.get_or_init(|| std::env::var("VICTORY_FAST_CORES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1))
 }
 
 /// Asks the system to run the calling thread, which a frame waits for, on
