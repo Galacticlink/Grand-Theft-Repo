@@ -1895,6 +1895,16 @@ fn textures() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<usize
     TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// [`textures`], or None while another thread holds the table.
+#[cfg(windows)]
+fn textures_now() -> Option<std::sync::MutexGuard<'static, std::collections::BTreeSet<usize>>> {
+    match TEXTURES.try_lock() {
+        Ok(all) => Some(all),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
 /// A title texture held alive by an owned reference ([`alias_of`]); the
 /// reference is let go when this is dropped. Fork PR #1336 (CwWwWwW,
 /// f8fab6fb), as carried in CuteBooty/victory-8gb.
