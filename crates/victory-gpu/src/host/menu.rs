@@ -31,10 +31,11 @@ use super::font::glyph;
 use super::{Host, HostList, transition};
 
 /// The panel in its own pixels (times the scale on the screen).
-const W: u32 = 360;
+const W: u32 = 300;
 const HEADER: u32 = 46;
 const ROW: u32 = 13;
-/// Lines shown at once (more scroll): pages hold up to forty settings now.
+/// The most lines shown at once (more scroll); a page with fewer is that
+/// much shorter ([`Menu::rows`]).
 const VISIBLE: usize = 28;
 const H: u32 = HEADER + ROW + VISIBLE as u32 * ROW + 2 * ROW;
 const COLUMNS: usize = ((W - 12) / 6) as usize;
@@ -93,6 +94,7 @@ const ITEMS: &[Item] = &[
     Item { page: 3, var: "VICTORY_LOW_VOLUMETRIC", label: "FOG AND LIGHT SHAFTS", values: &[("", "STOCK"), ("1", "LOWER (FASTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOW_SHADOWS", label: "SHADOW SIZE", values: &[("", "STOCK"), ("2048", "2048 SHARPER"), ("1280", "1280 FASTER"), ("1024", "1024 FASTEST")], live: false },
     Item { page: 3, var: "VICTORY_SMALL_WHEN_FULL", label: "FULL CARD: BLURRY NOT BLACK", values: &[("", "ON"), ("0", "OFF")], live: false },
+    Item { page: 3, var: "VICTORY_SMALL_COPY_KB", label: "BLURRY TEXTURE SIZE (TREES)", values: &[("", "256 KB"), ("512", "512 KB"), ("1024", "1 MB (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_RAYMISS_KEEP", label: "SKY IN REFLECTIONS (FROSTY FLOORS)", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 2, var: "VICTORY_AMBIENT_HUE", label: "WRONG-COLOUR LIGHT FILTER", values: &[("", "0.15"), ("0.3", "0.3 SOFTER"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_NULL_SAMPLER_LINEAR", label: "LINEAR STAND-IN SAMPLER", values: &[("", "OFF"), ("1", "ON")], live: false },
@@ -445,6 +447,17 @@ impl Menu {
         (0..ITEMS.len()).filter(|&i| usize::from(ITEMS[i].page) == page && self.values[i] != self.started[i]).count()
     }
 
+    /// Lines this page shows: as many as it has, up to [`VISIBLE`] (Julio:
+    /// the menu grows with the page, a short page stays short).
+    fn rows(&self) -> usize {
+        self.count().clamp(1, VISIBLE)
+    }
+
+    /// The menu's height in its own pixels for this page.
+    fn height(&self) -> u32 {
+        HEADER + ROW + self.rows() as u32 * ROW + 2 * ROW
+    }
+
     fn canvas(&self) -> Canvas {
         let mut c = Canvas::new();
         // The banner: two colours blended left to right, the title large.
@@ -468,9 +481,10 @@ impl Menu {
         c.text_right(W - 6, y + 3, &format!("{}/{}", self.at + 1, self.count()), TEXT);
         // The lines.
         let total = self.count();
-        let first = self.at.saturating_sub(VISIBLE / 2).min(total.saturating_sub(VISIBLE));
+        let rows = self.rows();
+        let first = self.at.saturating_sub(rows / 2).min(total.saturating_sub(rows));
         let items = self.items();
-        for (row, n) in (first..(first + VISIBLE).min(total)).enumerate() {
+        for (row, n) in (first..(first + rows).min(total)).enumerate() {
             let y = HEADER + ROW + row as u32 * ROW;
             let picked = n == self.at;
             let (bg, fg, dim) = if picked { (PICKED, DARK, [70, 70, 80]) } else { (LINE, TEXT, DIM) };
@@ -501,7 +515,7 @@ impl Menu {
             }
         }
         // The footer: the keys, and a note.
-        let y = HEADER + ROW + VISIBLE as u32 * ROW;
+        let y = HEADER + ROW + rows as u32 * ROW;
         c.fill(0, y, W, 2 * ROW, BAR);
         let keys = if self.page.is_some() { "ENTER/ARROWS CHANGE  BACKSPACE BACK" } else { "ENTER OPENS  F1 OR ESC CLOSES" };
         c.text(6, y + 3, keys, DIM, 1);
@@ -734,12 +748,15 @@ impl Menu {
             self.changed = true;
         }
         let canvas = if self.changed { Some(self.canvas()) } else { None };
+        let page_height = self.height();
         let Some(buffers) = &mut self.buffers else { return };
         if let Some(canvas) = canvas {
             self.changed = false;
             buffers.write(&canvas);
         }
         let (w, h) = size(scale);
+        // (The page's own height: the buffers are the tallest page's.)
+        let h = h.min(page_height * scale);
         let (w, h) = (w.min(width), h.min(height));
         // Top left, as the GTA V menus sit.
         let (x, y) = ((width / 32).min(width - w), (height / 18).min(height - h));
