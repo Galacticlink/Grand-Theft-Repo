@@ -3248,16 +3248,32 @@ pub(crate) fn let_go_idle() {
             return;
         }
         let idle_ms = crate::host::ram_idle_ms(crate::host::available_physical_ram());
+        // A window may stand under several keys: the table holds it once per
+        // key, so it is alone when only those keys hold it. Asked for a count
+        // of one, such a window was never let go, and its copy stayed in the
+        // PC's memory for the rest of the run (Julio's drive, 2026-11-29:
+        // window copies 1.7 -> 5.4 GB in nine minutes). Port of
+        // edsuuu/VI-BR-PORT 0820f7eb8 (fxceless #194's window part).
+        let mut keys: std::collections::HashMap<usize, usize> = std::collections::HashMap::with_capacity(map.len());
+        for s in map.values() {
+            *keys.entry(Arc::as_ptr(s) as usize).or_insert(0) += 1;
+        }
         let idle: Vec<(u64, u64)> = map
             .iter()
             .filter(|(_, s)| {
-                Arc::strong_count(s) == 1
+                Arc::strong_count(s) == keys[&(Arc::as_ptr(s) as usize)]
                     && crate::host::long_ago(s.used.load(Ordering::Relaxed), idle_ms, IDLE_FRAMES)
                     && crate::host::references(&s.buffer) == 1
+                    && !s.writes_pending()
             })
             .map(|(key, _)| *key)
             .collect();
-        idle.into_iter().filter_map(|key| map.remove(&key)).collect()
+        // Each window once, under all its keys at once.
+        let mut seen = std::collections::HashSet::new();
+        idle.into_iter()
+            .filter_map(|key| map.remove(&key))
+            .filter(|s| seen.insert(Arc::as_ptr(s) as usize))
+            .collect()
     };
     if !gone.is_empty() {
         let (went, bytes) = (gone.len(), gone.iter().map(|s| s.len).sum::<u64>());
