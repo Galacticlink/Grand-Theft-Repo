@@ -2213,10 +2213,19 @@ impl HostHeap {
 }
 
 /// A plain point sampler at `at`.
+/// `VICTORY_NULL_SAMPLER_LINEAR=1`: the stand-in sampler filters linearly
+/// (after CGBJ's renderer, 11/26): a sampler slot whose description was
+/// missed reads as this one all run, and a colour-grading table read with
+/// points bands the colours (the oil-painting look).
+fn null_sampler_linear() -> bool {
+    static LINEAR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LINEAR.get_or_init(|| std::env::var_os("VICTORY_NULL_SAMPLER_LINEAR").is_some_and(|v| v == "1"))
+}
+
 fn null_sampler(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     let Some(host) = host() else { return };
     let desc = D3D12_SAMPLER_DESC {
-        Filter: D3D12_FILTER_MIN_MAG_MIP_POINT,
+        Filter: if null_sampler_linear() { D3D12_FILTER_MIN_MAG_MIP_LINEAR } else { D3D12_FILTER_MIN_MAG_MIP_POINT },
         AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
         AddressV: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
         AddressW: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,

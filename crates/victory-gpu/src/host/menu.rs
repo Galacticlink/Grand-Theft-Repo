@@ -66,9 +66,13 @@ const ITEMS: &[Item] = &[
     Item { page: 0, var: "VICTORY_MENU_DLSS", label: "DLSS", values: &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")], live: false },
     Item { page: 0, var: "VICTORY_MENU_RES", label: "RESOLUTION", values: &[("1440", "2560X1440"), ("4k", "3840X2160 (4K)"), ("1080to1440", "1080P TO 1440P")], live: false },
     Item { page: 0, var: "VICTORY_DLSS_PRESET", label: "DLSS MODEL", values: &[("k", "K (SHARP, LESS FLICKER)"), ("", "DRIVER DEFAULT"), ("j", "J"), ("m", "M"), ("l", "L")], live: false },
+    Item { page: 0, var: "VICTORY_DLSS_SHARPNESS", label: "DLSS SHARPNESS", values: &[("", "0"), ("0.25", "0.25"), ("0.5", "0.5"), ("0.75", "0.75"), ("1", "1")], live: true },
+    Item { page: 0, var: "VICTORY_ADAPTER", label: "GRAPHICS CARD", values: &[("", "WINDOWS DEFAULT"), ("#0", "CARD 0"), ("#1", "CARD 1"), ("#2", "CARD 2")], live: false },
+    Item { page: 2, var: "VICTORY_NAN_SCRUB", label: "NAN SCRUB (SHADERS REBUILD)", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 0, var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
     Item { page: 1, var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
     Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: false },
+    Item { page: 1, var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("", "OFF"), ("1", "ON")], live: true },
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("1", "ON"), ("0", "OFF")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
     Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: false },
@@ -84,7 +88,9 @@ const ITEMS: &[Item] = &[
     Item { page: 3, var: "VICTORY_LOD_SCALE", label: "DETAIL DISTANCE", values: &[("", "STOCK"), ("1.0", "FAR (LESS POP-IN)"), ("0.5", "NEAR (FASTER)"), ("0.35", "NEARER"), ("0.25", "NEAREST (FASTEST)")], live: false },
     Item { page: 3, var: "VICTORY_SMALL_CULL", label: "SMALL FAR OBJECTS", values: &[("", "STOCK"), ("2.0", "FEWER (FASTER)"), ("3.0", "FEWEST (FASTEST)"), ("0.5", "MORE (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_VEHICLE_LOD_BIAS", label: "CAR DETAIL", values: &[("", "STOCK"), ("-1.0", "HIGHER"), ("1.5", "LOWER (FASTER)")], live: false },
+    Item { page: 3, var: "VICTORY_LOW_VOLUMETRIC", label: "FOG AND LIGHT SHAFTS", values: &[("", "STOCK"), ("1", "LOWER (FASTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOW_SHADOWS", label: "SHADOW SIZE", values: &[("", "STOCK"), ("2048", "2048 SHARPER"), ("1280", "1280 FASTER"), ("1024", "1024 FASTEST")], live: false },
+    Item { page: 3, var: "VICTORY_NULL_SAMPLER_LINEAR", label: "LINEAR STAND-IN SAMPLER", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 3, var: "VICTORY_RECHECK_EVERY", label: "TEXTURE RECHECK", values: &[("300", "EVERY 300 FRAMES"), ("60", "EVERY 60 FRAMES"), ("15", "EVERY 15 FRAMES"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: &[("0", "OFF (NO RAINBOW)"), ("1", "ON (FASTER)")], live: false },
     Item { page: 4, var: "VICTORY_MNK_BINDINGS", label: "MOUSE AND KEYBOARD", values: &[("", "OFF (CONTROLLER)"), ("1", "ON (BINDINGS.INI)")], live: false },
@@ -100,6 +106,7 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_SECTION_MB", label: "MEMORY SECTIONS (FAST)", values: &[("", "2 MB (DEFAULT)"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_PORT_CONSTANTS", label: "CONSTANTS HEAP IN PLACE", values: UNSET_ON, live: false },
     // Julio (11/29): the rest of the engine switches the launcher sets, as his other build's menu had them.
+    Item { page: 5, var: "VICTORY_D3D12_DRED", label: "CRASH BREADCRUMBS", values: &[("", "OFF"), ("light", "LIGHT")], live: false },
     Item { page: 5, var: "VICTORY_THIN", label: "THIN", values: ON_OFF, live: false },
     Item { page: 5, var: "VICTORY_JOIN_PARTS", label: "JOIN PARTS", values: &[("8", "8"), ("4", "4"), ("16", "16"), ("1", "1")], live: false },
     Item { page: 5, var: "VICTORY_JOIN_COPIES", label: "JOIN COPIES", values: ON_OFF, live: false },
@@ -493,6 +500,8 @@ impl Menu {
             // Off (0) or the frames shown for each one rendered, from the next present on.
             "VICTORY_MENU_FRAMEGEN" => crate::streamline::set_framegen(value.parse().unwrap_or(0)),
             "VICTORY_PANEL" => super::panel::shown().store(value == "1", Ordering::Relaxed),
+            "VICTORY_FPS_LINE" => super::panel::fps_line().store(value == "1", Ordering::Relaxed),
+            "VICTORY_DLSS_SHARPNESS" => crate::streamline::set_sharpness(value.parse().unwrap_or(0.0)),
             _ => {}
         }
     }

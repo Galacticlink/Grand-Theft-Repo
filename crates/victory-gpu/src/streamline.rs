@@ -1047,6 +1047,7 @@ fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exp
         .ok_or_else(|| format!("no DLSS mode takes a {:?} render for a {output:?} output", camera.render))?;
     let mut options = abi::DlssOptions::new(mode, output, plan.asked.preset);
     options.pre_exposure = if pre_exposure > 0.0 { pre_exposure } else { 1.0 };
+    options.sharpness = sharpness();
     options.color_buffers_hdr = abi::boolean(camera.flags & plan::FFX_HIGH_DYNAMIC_RANGE != 0);
     options.use_auto_exposure = abi::boolean(textures[EXPOSURE].is_none());
     let viewport = abi::ViewportHandle::new(VIEWPORT_DLSS);
@@ -1981,4 +1982,26 @@ pub(crate) fn line(frames: f64) {
             );
         }
     }
+}
+
+/// DLSS's sharpening, 0 to 1 (`VICTORY_DLSS_SHARPNESS`, 0; the F1 menu
+/// changes it at once). NVIDIA marks it deprecated: the newer models may
+/// leave it unused.
+static SHARPNESS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+fn sharpness() -> f32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let bits = SHARPNESS.load(Relaxed);
+    if bits != u32::MAX {
+        return f32::from_bits(bits);
+    }
+    let v = std::env::var("VICTORY_DLSS_SHARPNESS").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(0.0);
+    set_sharpness(v);
+    v.clamp(0.0, 1.0)
+}
+
+/// [`sharpness`] from now on.
+pub(crate) fn set_sharpness(value: f32) {
+    let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+    SHARPNESS.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }

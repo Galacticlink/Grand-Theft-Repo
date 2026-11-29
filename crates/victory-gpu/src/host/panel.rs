@@ -48,6 +48,18 @@ pub(super) fn shown() -> &'static AtomicBool {
     SHOWN.get_or_init(|| AtomicBool::new(asked()))
 }
 
+/// Whether, with the panel hidden, its frame-rate line alone is shown at the
+/// top right (`VICTORY_FPS_LINE=1`; the menu changes it at once).
+pub(super) fn fps_line() -> &'static AtomicBool {
+    static ON: OnceLock<AtomicBool> = OnceLock::new();
+    ON.get_or_init(|| AtomicBool::new(std::env::var_os("VICTORY_FPS_LINE").is_some_and(|v| v == "1")))
+}
+
+/// Whether anything of it is drawn.
+fn any() -> bool {
+    shown().load(Ordering::Relaxed) || fps_line().load(Ordering::Relaxed)
+}
+
 /// F3 was pressed since the last call, with one of our windows in front.
 fn pressed() -> bool {
     static DOWN: AtomicBool = AtomicBool::new(false);
@@ -399,7 +411,7 @@ impl Panel {
         if pressed() {
             shown().fetch_xor(true, Ordering::Relaxed);
         }
-        if !shown().load(Ordering::Relaxed) {
+        if !any() {
             self.frames = 0;
             return;
         }
@@ -423,6 +435,14 @@ impl Panel {
         self.before = counters;
         let cost = self.cost.as_secs_f64() * 1e6 / frames;
         self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        if !shown().load(Ordering::Relaxed) {
+            // The frame-rate line alone, with frame generation's.
+            let fps = 1e3 * frames / (elapsed.as_secs_f64() * 1e3).max(0.001);
+            self.lines = vec![match crate::streamline::shown_per_frame() {
+                0 | 1 => format!("FPS {fps:.1}"),
+                per => format!("FPS {fps:.1}  SHOWN {:.1}", fps * f64::from(per)),
+            }];
+        }
         self.changed = true;
         (self.since, self.frames, self.worst) = (now, 0, 0.0);
         self.cost = now.elapsed();
@@ -438,9 +458,10 @@ impl Panel {
         (width, height): (u32, u32),
         format: DXGI_FORMAT,
     ) {
-        if !shown().load(Ordering::Relaxed) || self.lines.is_empty() || self.failed {
+        if !any() || self.lines.is_empty() || self.failed {
             return;
         }
+        let whole = shown().load(Ordering::Relaxed);
         let began = Instant::now();
         // Not the title's: the frame recorder leaves it out.
         #[cfg(feature = "diagnostics")]
@@ -495,7 +516,8 @@ impl Panel {
                 top: 0,
                 front: 0,
                 right: w.min(width),
-                bottom: h.min(height),
+                // The frame-rate line alone: its row and the rim above it.
+                bottom: if whole { h } else { ((CELL.1 + RIM + 1) * scale).min(h) }.min(height),
                 back: 1,
             };
             // Julio: top right (his menu is top left).
