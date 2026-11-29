@@ -143,7 +143,7 @@ const ITEMS: &[Item] = &[
 ];
 
 /// The lines after the settings.
-const ACTIONS: [&str; 5] = ["ULTRA PERFORMANCE (ALL LOW)", "SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
+const ACTIONS: [&str; 6] = ["ULTRA PERFORMANCE (ALL LOW)", "SAVE AND RESTART NOW", "SAVE FOR NEXT START", "SAVE AND CLOSE GAME", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
 
 /// What ULTRA PERFORMANCE picks (Julio, 11/29: one choice for slow PCs):
 /// Series S's picture, DLSS performance, no ray tracing or water light, the
@@ -689,7 +689,21 @@ impl Menu {
                     2 => {
                         self.save();
                     }
-                    3 => self.reset(),
+                    // (trustno1-coder/VIctory-NVIDIA cec481f45: saves and ends the process;
+                    // progress since the last game save is lost.)
+                    3 => {
+                        if self.save() {
+                            tracing::info!("settings menu: saved, closing the game");
+                            // SAFETY: this process, with nothing of its own left to save.
+                            #[cfg(windows)]
+                            unsafe {
+                                use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+                                TerminateProcess(GetCurrentProcess(), 0);
+                            }
+                            std::process::exit(0);
+                        }
+                    }
+                    4 => self.reset(),
                     _ => crate::SETTINGS_MENU_OPEN.store(false, Ordering::Relaxed),
                 },
                 _ => {}
