@@ -118,6 +118,19 @@ pub(crate) extern "system" fn set_interval(
     S_OK
 }
 
+/// The F1 menu's frame rate cap, changed while the title runs: frames begin
+/// every `1/fps` from now on (1000: as fast as they are made).
+pub(crate) fn set_rate(fps: u32) {
+    let us = (1_000_000 / u64::from(fps.max(1))).clamp(1_000, 1_000_000);
+    let interval = Duration::from_micros(us);
+    let first = LAST.iter().map(|t| t.load(Ordering::Relaxed)).max().unwrap_or(0);
+    let mut clock = clock();
+    if let Some(c) = clock.as_mut() {
+        *c = Clock { start: Instant::now(), interval, first };
+        tracing::info!(?interval, "frame interval changed by the settings menu");
+    }
+}
+
 /// Device method: events are scheduled at every tick.
 pub(crate) extern "system" fn schedule(
     _: This,

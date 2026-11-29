@@ -50,6 +50,32 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
 use std::sync::{Mutex, OnceLock};
 
+/// Bumped when the F1 menu changes a setting at once: the settings below are
+/// read again then ([`changed`]).
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// A setting changed while the title runs (the F1 menu's LIVE lines).
+pub(crate) fn changed() {
+    GENERATION.fetch_add(1, AtomicOrdering::Relaxed);
+}
+
+/// `$make` (a closure) evaluated again only after [`changed`].
+macro_rules! live {
+    ($t:ty, $make:expr) => {{
+        static CACHE: Mutex<Option<(u64, $t)>> = Mutex::new(None);
+        let now = GENERATION.load(AtomicOrdering::Relaxed);
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match *cache {
+            Some((at, value)) if at == now => value,
+            _ => {
+                let value = ($make)();
+                *cache = Some((now, value));
+                value
+            }
+        }
+    }};
+}
+
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::s;
 
@@ -128,8 +154,7 @@ fn parse(set: &str) -> Set {
 }
 
 fn set() -> Set {
-    static SET: OnceLock<Set> = OnceLock::new();
-    *SET.get_or_init(|| parse(&std::env::var("VICTORY_AMBIENT").unwrap_or_default()))
+    live!(Set, || parse(&std::env::var("VICTORY_AMBIENT").unwrap_or_default()))
 }
 
 /// Whether a stand-in runs after the title's program in `role`: set, and
@@ -164,8 +189,7 @@ pub(crate) fn on(role: Role) -> bool {
 /// and black on the other in a cutscene, people black in the forest).
 /// `VICTORY_RT_AMBIENT_FLOOR=<share>`, 0.8 if not set; 0: off.
 fn rt_floor() -> f32 {
-    static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| {
+    live!(f32, || {
         let set = std::env::var("VICTORY_RT_AMBIENT_FLOOR").unwrap_or_default();
         match set.trim() {
             "" => 0.8,
@@ -175,8 +199,7 @@ fn rt_floor() -> f32 {
 }
 
 fn rt_bound() -> f32 {
-    static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| {
+    live!(f32, || {
         let set = std::env::var("VICTORY_RT_SPECULAR_BOUND").unwrap_or_default();
         match set.trim() {
             "" => 2.0,
@@ -213,8 +236,7 @@ fn parse_specular(set: &str) -> Option<Specular> {
 }
 
 fn specular() -> Option<Specular> {
-    static SET: OnceLock<Option<Specular>> = OnceLock::new();
-    *SET.get_or_init(|| parse_specular(&std::env::var("VICTORY_AMBIENT_SPECULAR").unwrap_or_default()))
+    live!(Option<Specular>, || parse_specular(&std::env::var("VICTORY_AMBIENT_SPECULAR").unwrap_or_default()))
 }
 
 /// `VICTORY_AMBIENT_ONCE=1`: the estimate is one bounce of the light the
@@ -233,15 +255,13 @@ fn specular() -> Option<Specular> {
 /// surface's own (lamps) is counted down as well where the stand-in raised
 /// it: shortcut, no albedo to tell the two apart.
 fn once() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_AMBIENT_ONCE").is_some_and(|v| v == "1"))
+    live!(bool, || std::env::var_os("VICTORY_AMBIENT_ONCE").is_some_and(|v| v == "1"))
 }
 
 /// The most the air scatters, as a multiple of the light around
 /// (`VICTORY_AMBIENT_AIR=<multiple>`; unset or 0: what the title has).
 fn air() -> f32 {
-    static SET: OnceLock<f32> = OnceLock::new();
-    *SET.get_or_init(|| {
+    live!(f32, || {
         let set = std::env::var("VICTORY_AMBIENT_AIR").unwrap_or_default();
         set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0)
     })
@@ -249,8 +269,7 @@ fn air() -> f32 {
 
 /// Strength and radius of the creases' shade.
 fn shade() -> [f32; 2] {
-    static SET: OnceLock<[f32; 2]> = OnceLock::new();
-    *SET.get_or_init(|| {
+    live!([f32; 2], || {
         let mut shade = [1.0, 0.6];
         let set = std::env::var("VICTORY_AMBIENT_SHADE").unwrap_or_default();
         for (to, v) in shade.iter_mut().zip(set.split(',')) {

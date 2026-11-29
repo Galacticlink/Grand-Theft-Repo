@@ -330,6 +330,18 @@ pub(crate) fn builder_rests(why: &'static str) {
 pub(crate) fn builder_allowed() -> bool {
     static ALLOWED: OnceLock<bool> = OnceLock::new();
     *ALLOWED.get_or_init(|| std::env::var_os("VICTORY_BVH_BUILDER").is_some_and(|v| v == "1"))
+        && !RAY_TRACING_PAUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The F1 menu turned ray tracing off while the title runs: the builder's
+/// stages stop at once (on again only if the run started with it: the
+/// programs it needs are made at the start).
+static RAY_TRACING_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`RAY_TRACING_PAUSED`].
+#[cfg(windows)]
+pub(crate) fn pause_ray_tracing(paused: bool) {
+    RAY_TRACING_PAUSED.store(paused, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// At a dispatch of a builder pipeline: whether the builder runs (see

@@ -71,16 +71,16 @@ const ITEMS: &[Item] = &[
     Item { page: 2, var: "VICTORY_NAN_SCRUB", label: "NAN SCRUB (SHADERS REBUILD)", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 0, var: "VICTORY_MENU_CONSOLE", label: "CONSOLE", values: &[("series-x", "SERIES X"), ("series-s", "SERIES S (FASTER)")], live: false },
     Item { page: 1, var: "VICTORY_MENU_FRAMEGEN", label: "FRAME GENERATION", values: &[("0", "OFF"), ("2", "2X (RTX 40)"), ("3", "3X (RTX 50)"), ("4", "4X (RTX 50)"), ("5", "5X (RTX 50)"), ("6", "6X (RTX 50)")], live: false },
-    Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: false },
+    Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: true },
     Item { page: 1, var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("", "OFF"), ("1", "ON")], live: true },
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("1", "ON"), ("0", "OFF")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
-    Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: false },
-    Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: false },
-    Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: true },
+    Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: true },
+    Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (TEAL WATER)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
-    Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (SLOW)", values: UNSET_ON, live: false },
-    Item { page: 2, var: "VICTORY_RT_AMBIENT_FLOOR", label: "RT SHADOW FILL", values: &[("", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF")], live: false },
+    Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (ON: NEXT START)", values: UNSET_ON, live: true },
+    Item { page: 2, var: "VICTORY_RT_AMBIENT_FLOOR", label: "RT SHADOW FILL", values: &[("", "0.8 (DEFAULT)"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("0", "OFF")], live: true },
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
     Item { page: 3, var: "VICTORY_EARLY_DEPTH", label: "EARLY DEPTH TEST", values: ON_UNSET, live: false },
     // The title's own detail settings (VictoryHydra's engine knobs, victory-loader engine.rs); stock first.
@@ -127,7 +127,28 @@ const ITEMS: &[Item] = &[
 ];
 
 /// The lines after the settings.
-const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
+const ACTIONS: [&str; 5] = ["ULTRA PERFORMANCE (ALL LOW)", "SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
+
+/// What ULTRA PERFORMANCE picks (Julio, 11/29: one choice for slow PCs):
+/// Series S's picture, DLSS performance, no ray tracing or water light, the
+/// title's detail settings at their lowest, the low memory profile.
+const ULTRA_PERFORMANCE: &[(&str, &str)] = &[
+    ("VICTORY_MENU_CONSOLE", "series-s"),
+    ("VICTORY_MENU_DLSS", "performance"),
+    ("VICTORY_MENU_FPS", "1000"),
+    ("VICTORY_BVH_BUILDER", ""),
+    ("VICTORY_WATER_LIGHT", ""),
+    ("VICTORY_AMBIENT_SPECULAR", ""),
+    ("VICTORY_LEAVE_OUT", "02384a60fda6f2d0,731a39171b568298"),
+    ("VICTORY_VRS", "soft"),
+    ("VICTORY_LOD_SCALE", "0.5"),
+    ("VICTORY_SMALL_CULL", "2.0"),
+    ("VICTORY_VEHICLE_LOD_BIAS", "1.5"),
+    ("VICTORY_LOW_SHADOWS", "1024"),
+    ("VICTORY_LOW_VOLUMETRIC", "1"),
+    ("VICTORY_TEXTURE_NO_WAIT", "1"),
+    ("VICTORY_MENU_MEMORY", "low"),
+];
 
 fn get(var: &str) -> String {
     std::env::var(var).unwrap_or_default()
@@ -502,6 +523,10 @@ impl Menu {
             "VICTORY_PANEL" => super::panel::shown().store(value == "1", Ordering::Relaxed),
             "VICTORY_FPS_LINE" => super::panel::fps_line().store(value == "1", Ordering::Relaxed),
             "VICTORY_DLSS_SHARPNESS" => crate::streamline::set_sharpness(value.parse().unwrap_or(0.0)),
+            "VICTORY_AMBIENT" | "VICTORY_AMBIENT_SPECULAR" | "VICTORY_AMBIENT_AIR" | "VICTORY_RT_AMBIENT_FLOOR" => crate::ambient::changed(),
+            "VICTORY_MENU_FPS" => crate::frame::set_rate(value.parse().unwrap_or(1000)),
+            // Off at once; on again only in a run that started with it.
+            "VICTORY_BVH_BUILDER" => crate::pipeline::pause_ray_tracing(value != "1"),
             _ => {}
         }
     }
@@ -579,6 +604,21 @@ impl Menu {
         }
     }
 
+    /// Picks [`ULTRA_PERFORMANCE`]'s values (those that change at once do).
+    fn ultra_performance(&mut self) {
+        for &(var, value) in ULTRA_PERFORMANCE {
+            if let Some(i) = ITEMS.iter().position(|it| it.var == var)
+                && self.values[i] != value
+            {
+                self.values[i] = value.to_owned();
+                if live(&ITEMS[i]) {
+                    self.apply_live(i);
+                }
+            }
+        }
+        self.note = "ULTRA PERFORMANCE PICKED: SAVE AND RESTART".to_owned();
+    }
+
     /// Empties the settings file: play.ps1's own settings at the next start.
     fn reset(&mut self) {
         if let Some(path) = std::env::var_os("VICTORY_MENU_FILE") {
@@ -624,15 +664,16 @@ impl Menu {
                     self.note.clear();
                 }
                 VK_RETURN => match self.at - PAGES.len() {
-                    0 => {
+                    0 => self.ultra_performance(),
+                    1 => {
                         if self.save() {
                             self.restart();
                         }
                     }
-                    1 => {
+                    2 => {
                         self.save();
                     }
-                    2 => self.reset(),
+                    3 => self.reset(),
                     _ => crate::SETTINGS_MENU_OPEN.store(false, Ordering::Relaxed),
                 },
                 _ => {}
