@@ -2943,6 +2943,10 @@ pub(crate) fn let_go_idle() {
             crate::host::retire(host);
         }
     }
+    // The table of textures is let go first: `slot_evict` takes it itself
+    // (a lock taken twice by one thread waits for ever).
+    drop(all);
+    slot_evict(memory);
     SWEPT_US[0].fetch_add(1, Relaxed);
     SWEPT_US[1].fetch_add(began.elapsed().as_micros() as u64, Relaxed);
     SWEPT_US[2].fetch_max(began.elapsed().as_micros() as u64, Relaxed);
@@ -2974,6 +2978,181 @@ pub(crate) fn host_pressure_reclaimed() -> [u64; 2] {
     ]
 }
 
+
+/// Counts of [`slot_evict`] since the start: host copies let go though slots
+/// showed them, their bytes, and the slots put back to waiting.
+#[cfg(windows)]
+pub(crate) static SLOT_EVICT: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// Whether [`slot_evict`] runs (`VICTORY_SLOT_EVICT=0`: never; on by default).
+#[cfg(windows)]
+fn slot_evict_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SLOT_EVICT").is_none_or(|v| v != "0"))
+}
+
+/// Past the card's line, lets go of idle host copies of textures the title
+/// fills that only title slots a draw reads through a table still show
+/// (`crate::descriptor::evictable_slots`): the sweep above takes only copies
+/// nothing but their title texture holds, and a texture a draw ever read
+/// through a table keeps a slot that shows it, so the card filled and never
+/// emptied (Julio's drive of 2026-11-29: copies 3.5 -> 8.8 GB, the card
+/// past its line and new textures waiting: green cars). After skornuta's
+/// memory stack (skornuta/victory-memory-stack 57fb136, GPL-3.0) as
+/// trustno1-coder/VIctory-NVIDIA has it, made smaller.
+///
+/// At most once a second, and only while the card's use (less the free room
+/// in texture blocks) is past [`room_line`]: then the oldest of the copies
+/// idle for 4 s and four frames, held by no list, none of whose slots a
+/// draw's table showed in those 4 s, until it is 6 % of the budget under the
+/// line, at most 768 MB a pass. Their slots go back to the stand-in first
+/// (`crate::descriptor::evict_slots`) and are made again when the texture is
+/// ([`crate::descriptor::make_waiting`]); a draw that reads the texture
+/// makes the copy again from title memory. A texture let go is not taken
+/// again for 30 s.
+#[cfg(windows)]
+fn slot_evict(memory: Option<[u64; 4]>) {
+    use std::sync::atomic::Ordering::Relaxed;
+    const IDLE_MS: u64 = 4_000;
+    const IDLE_FRAMES: u64 = 4;
+    const PROTECT_MS: u64 = 30_000;
+    const MOST_A_PASS: u64 = 768 << 20;
+    static RING: std::sync::Mutex<std::collections::VecDeque<(u64, u64)>> =
+        std::sync::Mutex::new(std::collections::VecDeque::new());
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static TAKEN: std::sync::Mutex<Vec<(usize, u64)>> = std::sync::Mutex::new(Vec::new());
+    if !slot_evict_on() {
+        return;
+    }
+    let now_ms = crate::host::now_ms();
+    let frame = crate::frame::current();
+    // (frame, time) at most a point a second, a minute of them: the frame
+    // `IDLE_MS` ago, for the slots' table stamps.
+    let cutoff = {
+        let mut ring = RING.lock().unwrap_or_else(|e| e.into_inner());
+        if ring.back().is_none_or(|&(_, ms)| now_ms >= ms + 1000) {
+            ring.push_back((frame, now_ms));
+        }
+        while ring.len() > 60 {
+            ring.pop_front();
+        }
+        let at = now_ms.saturating_sub(IDLE_MS);
+        ring.iter().rev().find(|&&(_, ms)| ms <= at).map(|&(f, _)| f)
+    };
+    let Some([budget, used, ..]) = memory else {
+        return;
+    };
+    let used = used.saturating_sub(crate::pool::texture_room());
+    let line = room_line(budget);
+    if used <= line {
+        return;
+    }
+    let last = LAST.load(Relaxed);
+    if now_ms < last + 1000 || LAST.compare_exchange(last, now_ms, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    let Some(cutoff) = cutoff else {
+        return;
+    };
+    let need = (used - line.saturating_sub(budget / 100 * 6)).min(MOST_A_PASS);
+    let taken: std::collections::HashSet<usize> = {
+        let mut taken = TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+        taken.retain(|&(_, at)| now_ms < at + PROTECT_MS);
+        taken.iter().map(|&(t, _)| t).collect()
+    };
+    let mut copies = Vec::new();
+    let mut raws = std::collections::HashMap::new();
+    {
+        let all = textures();
+        for &at in all.iter() {
+            if taken.contains(&at) {
+                continue;
+            }
+            // SAFETY: as in `let_go_idle`.
+            let r = unsafe { &*(at as *const Resource) };
+            if !fills(&r.desc) || crate::texture::host_wrote(at) {
+                continue;
+            }
+            let stamp = r.host.used.load(Relaxed);
+            if stamp == 0 || !crate::host::long_ago(stamp, IDLE_MS, IDLE_FRAMES) {
+                continue;
+            }
+            let made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((host, _)) = made.as_ref()
+                && std::sync::Arc::strong_count(host) == 1
+            {
+                copies.push((at, stamp & 0xffff_ffff, host.bytes));
+                raws.insert(windows::core::Interface::as_raw(&host.texture) as usize, at);
+            }
+        }
+    }
+    if copies.is_empty() {
+        return;
+    }
+    let slots = crate::descriptor::evictable_slots(&raws, frame, cutoff);
+    copies.retain(|&(at, ..)| slots.contains_key(&at));
+    copies.sort_by_key(|&(_, used, _)| used);
+    let (mut went, mut bytes, mut sum) = (0u64, 0u64, 0u64);
+    for (at, _, size) in copies {
+        if sum >= need {
+            break;
+        }
+        sum += size;
+        let reset = crate::descriptor::evict_slots(at, &slots[&at]);
+        SLOT_EVICT[2].fetch_add(reset, Relaxed);
+        let outcome = {
+            let all = textures();
+            if !all.contains(&at) {
+                None
+            } else {
+                // SAFETY: `at` is still in `TEXTURES` under the held lock.
+                let r = unsafe { &*(at as *const Resource) };
+                let mut made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+                let idle = made.as_ref().is_some_and(|(host, _)| {
+                    crate::host::long_ago(r.host.used.load(Relaxed), IDLE_MS, IDLE_FRAMES)
+                        && std::sync::Arc::strong_count(host) == 1
+                });
+                let gone = if idle {
+                    // As the sweep lets a copy go (`let_go_idle`).
+                    crate::texture::unstage(at as This);
+                    r.host.wanted.store(u32::MAX, Relaxed);
+                    made.take()
+                } else {
+                    None
+                };
+                if gone.is_some() {
+                    r.host.gone.store(true, Relaxed);
+                }
+                Some(gone)
+            }
+        };
+        match outcome {
+            Some(Some((host, _))) => {
+                KINDS[2].fetch_add(1, Relaxed);
+                KINDS[3].fetch_add(host.bytes, Relaxed);
+                SLOT_EVICT[0].fetch_add(1, Relaxed);
+                SLOT_EVICT[1].fetch_add(host.bytes, Relaxed);
+                went += 1;
+                bytes += host.bytes;
+                TAKEN.lock().unwrap_or_else(|e| e.into_inner()).push((at, now_ms));
+                crate::host::retire(host);
+            }
+            // Used meanwhile: its slots are made again before the next
+            // submission.
+            Some(None) => crate::descriptor::texture_made(at),
+            None => {}
+        }
+    }
+    if went > 0 {
+        tracing::info!(
+            went,
+            mb = bytes >> 20,
+            card_used_mb = used >> 20,
+            line_mb = line >> 20,
+            "slot eviction: idle texture copies let go with their slots, the card past its line (VICTORY_SLOT_EVICT=0: never)"
+        );
+    }
+}
 
 /// Since the start: host copies of placed textures the title streamed out
 /// that [`let_go_idle`] let go first, and their bytes.

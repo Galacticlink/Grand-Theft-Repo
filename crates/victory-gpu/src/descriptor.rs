@@ -1581,6 +1581,75 @@ fn wait_for(resource: usize, handle: u64) {
     }
 }
 
+/// For `crate::resource::slot_evict`: of the host textures `raws` (raw
+/// pointer to title texture), those shown only by title slots a draw makes
+/// again by itself, with those slots as (heap, index). A texture any other
+/// slot shows is left out, and so is one any of whose slots a draw's table
+/// showed after frame `cutoff` (on screen, though its last use is old).
+/// After skornuta's memory stack, as trustno1-coder/VIctory-NVIDIA has it.
+#[cfg(windows)]
+pub(crate) fn evictable_slots(
+    raws: &std::collections::HashMap<usize, usize>,
+    frame: u64,
+    cutoff: u64,
+) -> std::collections::HashMap<usize, Vec<(usize, u32)>> {
+    let set: std::collections::HashSet<usize> = raws.keys().copied().collect();
+    let mut by_texture: std::collections::HashMap<usize, Vec<(usize, u32)>> = std::collections::HashMap::new();
+    let mut blocked = std::collections::HashSet::new();
+    {
+        // (The heaps stay while the lock is held.)
+        let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+        for &(_, _, at) in heaps.iter() {
+            // SAFETY: a registered heap, live while the lock is held.
+            let Some(Some(host)) = unsafe { &*(at as *const Heap) }.host.get() else {
+                continue;
+            };
+            for (index, raw, ok, lately) in host.slots_showing(&set, frame, cutoff) {
+                if ok && !lately {
+                    by_texture.entry(raw).or_default().push((at, index));
+                } else {
+                    blocked.insert(raw);
+                }
+            }
+        }
+    }
+    by_texture
+        .into_iter()
+        .filter(|(raw, _)| !blocked.contains(raw))
+        .filter_map(|(raw, slots)| Some((*raws.get(&raw)?, slots)))
+        .collect()
+}
+
+/// Puts the slots of title texture `resource` back to waiting for its host
+/// copy ([`evictable_slots`]): a stand-in now, made again when the texture
+/// is ([`make_waiting`]) or by the draw that reads them through a table.
+/// Returns how many were put back. Called before the host copy is let go.
+#[cfg(windows)]
+pub(crate) fn evict_slots(resource: usize, slots: &[(usize, u32)]) -> u64 {
+    let mut n = 0;
+    for &(at, index) in slots {
+        let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+        if !heaps.iter().any(|&(_, _, h)| h == at) {
+            continue;
+        }
+        // SAFETY: a registered heap, live while the lock is held.
+        let heap = unsafe { &*(at as *const Heap) };
+        let (Some(handle), Some(Some(host))) = (heap.handle(index), heap.host.get()) else {
+            continue;
+        };
+        if host.texture_slot_evicted(index) {
+            drop(heaps);
+            let mut waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+            let handles = waiting.entry(resource).or_default();
+            if !handles.contains(&handle) {
+                handles.push(handle);
+            }
+            n += 1;
+        }
+    }
+    n
+}
+
 /// Makes the host slots that waited for a texture's host copy, for the
 /// textures made since the last call. Called before a submission runs, by
 /// the thread that submits: a slot is read when a list runs.

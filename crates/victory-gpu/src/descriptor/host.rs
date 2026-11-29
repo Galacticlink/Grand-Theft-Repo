@@ -1061,6 +1061,14 @@ const TABLED_READ: u32 = 1 << 31;
 pub(crate) static TABLED_WRITES: [std::sync::atomic::AtomicU64; 3] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
+/// Whether a table stamp ([`HostHeap::tabled_stamp`]: the frame plus one,
+/// with [`TABLED_READ`]) is of frame `cutoff` or later, `frame` now.
+fn seen_since(stamp: u32, cutoff: u64, frame: u64) -> bool {
+    let s = stamp & !TABLED_READ;
+    let now = (frame as u32).wrapping_add(1) & !TABLED_READ;
+    s != 0 && u64::from(now.wrapping_sub(s) & !TABLED_READ) <= frame.saturating_sub(cutoff)
+}
+
 /// Whether slots draws read through tables leave the queue of textures
 /// picked by index; `VICTORY_TABLED_TEXTURES=1` keeps them in it as
 /// before.
@@ -3310,6 +3318,55 @@ impl HostHeap {
         if !away.is_empty() {
             away.remove(&index);
         }
+    }
+
+    /// For `crate::resource::slot_evict` (after skornuta's memory stack,
+    /// skornuta/victory-memory-stack 57fb136, as trustno1-coder/VIctory-NVIDIA
+    /// has it): every slot showing one of the host textures `raws` (raw
+    /// pointers), as (index, raw, whether letting it go is safe, whether a
+    /// draw's table showed it after frame `cutoff`). Safe: a title slot a
+    /// draw read through a table, which that draw makes again by itself
+    /// (`HostHeap::mirror_after`). Slots only shaders pick by index (nothing
+    /// would make them again) and dynamic ones are not.
+    #[cfg(windows)]
+    pub(crate) fn slots_showing(
+        &self,
+        raws: &std::collections::HashSet<usize>,
+        frame: u64,
+        cutoff: u64,
+    ) -> Vec<(u32, usize, bool, bool)> {
+        self.kept
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| {
+                // (A lock to a slot: see `kept`.)
+                let raw = {
+                    let r = slot.lock().unwrap_or_else(|e| e.into_inner());
+                    windows::core::Interface::as_raw(r.as_ref()?) as usize
+                };
+                raws.contains(&raw).then(|| {
+                    let i = i as u32;
+                    let stamp = self.tabled_stamp(i);
+                    let ok = i < self.count && !self.sampler && tabled_out() && stamp != 0;
+                    (i, raw, ok, seen_since(stamp, cutoff, frame))
+                })
+            })
+            .collect()
+    }
+
+    /// Title slot `index` goes back to its stand-in at once, its host copy
+    /// about to be let go by `crate::resource::slot_evict`: made again when
+    /// the texture is (`crate::descriptor::make_waiting`) or by the draw that
+    /// reads it through a table. True if the slot was made.
+    #[cfg(windows)]
+    pub(crate) fn texture_slot_evicted(&self, index: u32) -> bool {
+        let _made = self.made.lock(index);
+        if self.made.get(index).is_none_or(|key| key == 0) {
+            return false;
+        }
+        self.texture_slot_here(index);
+        self.unmake(index);
+        true
     }
 
     /// Makes host slot `index` null again, as it is before its view is

@@ -115,6 +115,7 @@ const ITEMS: &[Item] = &[
     Item { page: 5, var: "VICTORY_DSTORAGE_BUFFERS", label: "STREAMING BUFFER REUSE (FASTER LOADS)", values: &[("", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_ALLOCATOR_TRIM", label: "REFRESH COMMAND MEMORY (LESS RAM)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 5, var: "VICTORY_WC_BAR", label: "WRITE-COMBINED COPIES ON CARD", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
+    Item { page: 5, var: "VICTORY_SLOT_EVICT", label: "FREE OLD TEXTURES WHEN CARD IS FULL", values: &[("", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_SWEEP_UNMAPPED", label: "FREE TEXTURES YOU DROVE AWAY FROM", values: &[("", "ON"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_CARD_WINDOWS_MB", label: "CARD ROOM FOR WINDOWS", values: &[("", "AUTO (1 GB)"), ("2048", "2 GB"), ("3072", "3 GB"), ("0", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_INPLACE", label: "GAME MEMORY IN PLACE (LESS RAM)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
