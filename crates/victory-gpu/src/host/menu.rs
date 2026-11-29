@@ -440,7 +440,7 @@ impl Menu {
             let colour = [mix(BANNER[0][0], BANNER[1][0]), mix(BANNER[0][1], BANNER[1][1]), mix(BANNER[0][2], BANNER[1][2])];
             c.fill(x, 0, 1, HEADER, colour);
         }
-        let title = "JULIO MENU";
+        let title = "GTREPO MENU";
         let tw = title.len() as u32 * 18;
         c.text((W - tw) / 2 + 2, 7, title, [0, 0, 0], 3);
         c.text((W - tw) / 2, 5, title, [255, 255, 255], 3);

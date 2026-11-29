@@ -10196,6 +10196,12 @@ impl Meter {
             // SAFETY: a window handle and a buffer of that length.
             let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
             buffer.truncate(n.max(0) as usize);
+            // Julio (11/29): the title's own caption ("Americas") reads GTRepo.
+            // `VICTORY_CAPTION=<text>` names another; `=title` keeps the title's.
+            let caption = std::env::var("VICTORY_CAPTION").unwrap_or_else(|_| "GTRepo".to_owned());
+            if caption != "title" {
+                buffer = caption.encode_utf16().collect();
+            }
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
