@@ -30,7 +30,7 @@ const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
 const COLUMNS: u32 = 40;
-const LINES: u32 = 11;
+const LINES: u32 = 12;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -199,6 +199,42 @@ fn process_memory() -> (u64, u64) {
     (c.WorkingSetSize as u64, c.PagefileUsage as u64)
 }
 
+/// The whole PC's processor use since the last call, in per cent (all cores),
+/// from `GetSystemTimes`; 0 the first time.
+fn cpu_percent() -> f64 {
+    use std::sync::Mutex;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+    let as_u64 = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    // SAFETY: three out pointers of the right type.
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return 0.0;
+    }
+    // Kernel time includes idle time.
+    let (idle, busy_all) = (as_u64(idle), as_u64(kernel) + as_u64(user));
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let out = match *last {
+        Some((was_idle, was_all)) if busy_all > was_all => {
+            let all = (busy_all - was_all) as f64;
+            let idle = idle.saturating_sub(was_idle) as f64;
+            (100.0 * (all - idle) / all).clamp(0.0, 100.0)
+        }
+        _ => 0.0,
+    };
+    *last = Some((idle, busy_all));
+    out
+}
+
+/// The share of the PC's physical memory in use, in per cent.
+fn ram_percent() -> u32 {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: a sized structure.
+    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { m.dwMemoryLoad }
+}
+
 /// Whether a line is drawn underlined: the generated frames' when frame generation is on.
 fn underlined(line: &str) -> bool {
     line.starts_with("FRAME GEN ") && !line.ends_with("OFF")
@@ -230,6 +266,13 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
     let fps = 1e3 / ms.max(0.001);
     vec![
         format!("FPS {fps:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}"),
+        // The PC's processors, the graphics card's share of the frame, the PC's memory.
+        format!(
+            "CPU {:.0}%  GPU {:.0}%  RAM {}%",
+            cpu_percent(),
+            (100.0 * (ms - idle) / ms.max(0.001)).clamp(0.0, 100.0),
+            ram_percent()
+        ),
         generated(fps, crate::streamline::shown_per_frame()),
         upscaled(),
         format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
