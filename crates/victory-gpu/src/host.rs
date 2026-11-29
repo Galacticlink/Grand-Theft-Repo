@@ -505,6 +505,9 @@ fn sweep() {
     #[cfg(feature = "diagnostics")]
     crate::book::check();
     crate::residency::refresh();
+    if let Some(secs) = allocator_trim() {
+        crate::list::trim_idle_older(now, secs * 1000, 8);
+    }
     if crate::residency::pressured() {
         if idle_reclaim() {
             crate::list::trim_idle(now);
@@ -1373,7 +1376,9 @@ const BATCHES: u32 = 8;
 
 /// A host command list and its allocator, always used together.
 pub(crate) struct HostList {
-    allocator: ID3D12CommandAllocator,
+    /// Its command allocator and when that was made ([`now_ms`]): with
+    /// [`allocator_trim`] a reset now and then takes a new one.
+    allocator: Mutex<(ID3D12CommandAllocator, u64)>,
     pub(crate) list: ID3D12GraphicsCommandList,
     /// Work for submission time, in recorded order.
     deferred: Mutex<Deferred>,
@@ -1553,6 +1558,64 @@ pub(crate) fn prelude_pool_sent(fence: u64) {
     drop(gone);
 }
 
+
+/// Whether host command allocators are taken anew now and then, and after
+/// how many seconds (`VICTORY_ALLOCATOR_TRIM=1`, `VICTORY_ALLOCATOR_TRIM_S`,
+/// 30; off by default. From skornuta/victory-fork's memory stack via
+/// advantyx/VIctyx 5c1641ba5).
+///
+/// A D3D12 command allocator never gives back the memory of the most its
+/// list ever recorded into it: a list that once took a loading frame's
+/// commands keeps that for the run (skornuta measured about 0.85 MB for any
+/// allocator whose list recorded anything, 2.3 GB for 1,600 of them). With
+/// the switch a list's reset takes a new allocator when its own is that old;
+/// the old one goes behind the submissions still running ([`retire`]). Idle
+/// lists not taken for that long go too (`crate::list::trim_idle_older`).
+pub(crate) fn allocator_trim() -> Option<u64> {
+    static S: OnceLock<Option<u64>> = OnceLock::new();
+    *S.get_or_init(|| {
+        std::env::var_os("VICTORY_ALLOCATOR_TRIM").is_some_and(|v| v == "1").then(|| {
+            std::env::var("VICTORY_ALLOCATOR_TRIM_S").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(30u64).clamp(5, 3600)
+        })
+    })
+}
+
+/// Since the start: host lists' allocators taken anew ([`allocator_trim`]),
+/// and idle host lists let go for their age.
+pub(crate) static ALLOCATOR_TRIMS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// With [`allocator_trim`]: `slot` (an allocator and when it was made)
+/// takes a new allocator if its own is old enough; the old one is retired.
+/// Whether it did (the new one needs no reset). Only where the allocator's
+/// last commands have run.
+fn allocator_refresh(slot: &mut (ID3D12CommandAllocator, u64), count: &std::sync::atomic::AtomicU64) -> bool {
+    let Some(secs) = allocator_trim() else {
+        return false;
+    };
+    let now = now_ms();
+    if now.saturating_sub(slot.1) < secs * 1000 {
+        return false;
+    }
+    let Some(host) = host() else {
+        return false;
+    };
+    // SAFETY: plain object creation.
+    let made: windows::core::Result<ID3D12CommandAllocator> =
+        unsafe { host.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) };
+    match made {
+        Ok(fresh) => {
+            let old = std::mem::replace(slot, (fresh, now));
+            retire(old.0);
+            count.fetch_add(1, Ordering::Relaxed);
+            true
+        }
+        Err(_) => {
+            // No new one now: the old one serves on, and is asked again later.
+            slot.1 = now;
+            false
+        }
+    }
+}
 
 /// [`FRESH_OPEN`], for the frame-rate line.
 fn fresh_open_line(frames: f64) {
@@ -4713,7 +4776,7 @@ impl Host {
                 );
             }
             Ok(HostList {
-                allocator,
+                allocator: Mutex::new((allocator, now_ms())),
                 list,
                 deferred: Mutex::default(),
                 scratch: Mutex::default(),
@@ -7196,12 +7259,13 @@ impl HostList {
         if left_open {
             FRESH_OPEN[1].fetch_add(1, Ordering::Relaxed);
         } else {
-            // SAFETY: the list is not executing.
+            let mut allocator = self.allocator.lock().unwrap_or_else(|e| e.into_inner());
+            let fresh = allocator_refresh(&mut allocator, &ALLOCATOR_TRIMS[0]);
+            // SAFETY: the list is not executing; a fresh allocator is new and empty.
             let reset = unsafe {
-                self.allocator
-                    .Reset()
-                    .and_then(|()| self.list.Reset(&self.allocator, None))
+                (if fresh { Ok(()) } else { allocator.0.Reset() }).and_then(|()| self.list.Reset(&allocator.0, None))
             };
+            drop(allocator);
             if let Err(e) = reset {
                 fail(format_args!("a host command list did not reset ({e})"));
             }

@@ -340,6 +340,22 @@ pub(crate) fn trim_idle(now: u64) {
     drop(retired);
 }
 
+/// With `VICTORY_ALLOCATOR_TRIM=1` (`crate::host::allocator_trim`): idle
+/// lists nobody took for `max_age` ms let go, at most `most` at a time (the
+/// oldest are at the bottom of the pool).
+#[cfg(windows)]
+pub(crate) fn trim_idle_older(now: u64, max_age: u64, most: usize) {
+    let retired = {
+        let mut idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+        let n = stale(idle.0.iter().map(|entry| entry.2), now, max_age).min(most);
+        let retired: Vec<Idle> = idle.0.drain(..n).collect();
+        idle.1 -= retired.iter().map(|entry| entry.1).sum::<u64>();
+        retired
+    };
+    crate::host::ALLOCATOR_TRIMS[1].fetch_add(retired.len() as u64, std::sync::atomic::Ordering::Relaxed);
+    drop(retired);
+}
+
 /// Idle lists let go by [`trim_idle`] since the start.
 #[cfg(windows)]
 pub(crate) static TRIMMED_LISTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
