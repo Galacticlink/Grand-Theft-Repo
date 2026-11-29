@@ -89,6 +89,8 @@ const ITEMS: &[Item] = &[
     Item { page: 3, var: "VICTORY_VEHICLE_LOD_BIAS", label: "CAR DETAIL", values: &[("", "STOCK"), ("-1.0", "HIGHER"), ("1.5", "LOWER (FASTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOW_VOLUMETRIC", label: "FOG AND LIGHT SHAFTS", values: &[("", "STOCK"), ("1", "LOWER (FASTER)")], live: false },
     Item { page: 3, var: "VICTORY_LOW_SHADOWS", label: "SHADOW SIZE", values: &[("", "STOCK"), ("2048", "2048 SHARPER"), ("1280", "1280 FASTER"), ("1024", "1024 FASTEST")], live: false },
+    Item { page: 3, var: "VICTORY_SMALL_WHEN_FULL", label: "FULL CARD: BLURRY NOT BLACK", values: &[("", "ON"), ("0", "OFF")], live: false },
+    Item { page: 2, var: "VICTORY_AMBIENT_HUE", label: "WRONG-COLOUR LIGHT FILTER", values: &[("", "0.15"), ("0.3", "0.3 SOFTER"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_NULL_SAMPLER_LINEAR", label: "LINEAR STAND-IN SAMPLER", values: &[("", "OFF"), ("1", "ON")], live: false },
     Item { page: 3, var: "VICTORY_RECHECK_EVERY", label: "TEXTURE RECHECK", values: &[("300", "EVERY 300 FRAMES"), ("60", "EVERY 60 FRAMES"), ("15", "EVERY 15 FRAMES"), ("0", "OFF")], live: false },
     Item { page: 3, var: "VICTORY_TEXTURE_NO_WAIT", label: "TEXTURE NO WAIT", values: &[("0", "OFF (NO RAINBOW)"), ("1", "ON (FASTER)")], live: false },
