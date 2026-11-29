@@ -112,7 +112,10 @@ fn config() -> Option<&'static Bindings> {
     static CONFIG: OnceLock<Option<Bindings>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let file = std::env::var_os("VICTORY_MNK_BINDINGS")?;
+            // `1`: bindings.ini in the folder the game is started from (the
+            // repository's, where the launcher starts it; the F1 menu's choice).
+            let file = std::env::var_os("VICTORY_MNK_BINDINGS").filter(|v| !v.is_empty() && v != "0")?;
+            let file = if file == "1" { std::ffi::OsString::from("bindings.ini") } else { file };
             match std::fs::read_to_string(file)
                 .map_err(|e| e.to_string())
                 .and_then(|s| parse(&s))
