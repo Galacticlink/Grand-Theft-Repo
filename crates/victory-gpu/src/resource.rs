@@ -3080,7 +3080,7 @@ fn slot_evict(memory: Option<[u64; 4]>) {
             if let Some((host, _)) = made.as_ref()
                 && std::sync::Arc::strong_count(host) == 1
             {
-                copies.push((at, stamp & 0xffff_ffff, host.bytes));
+                copies.push((at, stamp & 0xffff_ffff, host.bytes, host.texture.clone()));
                 raws.insert(windows::core::Interface::as_raw(&host.texture) as usize, at);
             }
         }
@@ -3091,10 +3091,25 @@ fn slot_evict(memory: Option<[u64; 4]>) {
     // (No marks from that long ago yet: only textures drawn through tables.)
     let marks_cutoff = marks_cutoff.unwrap_or(u64::MAX);
     let slots = crate::descriptor::evictable_slots(&raws, frame, cutoff, marks_cutoff);
-    copies.retain(|&(at, ..)| slots.contains_key(&at));
-    copies.sort_by_key(|&(_, used, _)| used);
+    copies.retain(|(at, ..)| slots.contains_key(at));
+    // The copies in the emptiest texture blocks first, then the oldest: a
+    // block is let go only once nothing is left in it, and a hole in a block
+    // frees neither the card's memory nor the PC's commit
+    // (`crate::pool::block_in_use`; `VICTORY_POOL_FULLEST=0`: oldest first).
+    let mut ordered: Vec<(u64, u64, usize, u64)> = copies
+        .into_iter()
+        .map(|(at, used, size, texture)| {
+            let fill = if std::env::var_os("VICTORY_POOL_FULLEST").is_some_and(|v| v == "0") {
+                0
+            } else {
+                crate::pool::block_in_use(&texture).unwrap_or(u64::MAX)
+            };
+            (fill, used, at, size)
+        })
+        .collect();
+    ordered.sort_unstable();
     let (mut went, mut bytes, mut sum) = (0u64, 0u64, 0u64);
-    for (at, _, size) in copies {
+    for (_, _, at, size) in ordered {
         if sum >= need {
             break;
         }

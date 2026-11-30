@@ -177,6 +177,21 @@ impl Ranges {
     fn whole(&self, size: u64) -> bool {
         self.0.get(&0) == Some(&size)
     }
+
+    /// The bytes free.
+    fn free(&self) -> u64 {
+        self.0.values().sum()
+    }
+}
+
+/// Whether a new piece is cut from the fullest block that has room
+/// (`VICTORY_POOL_FULLEST`, on; `=0`: the first, as before), so that sparse
+/// blocks empty and are let go: Julio's city of 2026-11-29 had up to 2 GB
+/// free in texture blocks that stayed, each block charged to the card and the
+/// PC's commit whole.
+fn fullest_first() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_POOL_FULLEST").is_none_or(|v| v != "0"))
 }
 
 /// A part of a block.
@@ -239,13 +254,27 @@ impl<B: Clone> Pool<B> {
         }
         self.rested(now);
         let mut found = None;
-        for (i, block) in self.blocks.iter_mut().enumerate() {
-            if let Some(block) = block
-                && ripe.is(block)
-                && let Some(start) = block.free.take(len, align)
-            {
-                found = Some((i, start));
-                break;
+        if fullest_first() {
+            // The ripe blocks by their free bytes, fewest first: the first
+            // with room for the piece takes it.
+            let mut by_free: Vec<(u64, usize)> = self
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| b.as_ref().filter(|b| ripe.is(b)).map(|b| (b.free.free(), i)))
+                .filter(|&(free, _)| free >= len)
+                .collect();
+            by_free.sort_unstable();
+            found = by_free.into_iter().find_map(|(_, i)| Some((i, self.blocks[i].as_mut()?.free.take(len, align)?)));
+        } else {
+            for (i, block) in self.blocks.iter_mut().enumerate() {
+                if let Some(block) = block
+                    && ripe.is(block)
+                    && let Some(start) = block.free.take(len, align)
+                {
+                    found = Some((i, start));
+                    break;
+                }
             }
         }
         if found.is_none() && ripe.ahead > 0 {
@@ -633,9 +662,33 @@ pub(crate) fn begun_before(texture: &ID3D12Resource) -> Option<u64> {
     unseen.get(&raw).copied().filter(|&begun| begun > finished)
 }
 
+/// The private data key of a pooled texture's [`Reclaim`].
+const KEY: GUID = GUID::from_u128(0x6f0e2f0c_5a59_4b1e_9a3f_7f4d2c9be713);
+
+/// The bytes in use in the block `texture` was cut from; `None` when it is
+/// not pooled. For slot eviction's order (`crate::resource::slot_evict`):
+/// copies in the emptiest blocks go first, so that whole blocks empty.
+pub(crate) fn block_in_use(texture: &ID3D12Resource) -> Option<u64> {
+    let mut size = std::mem::size_of::<*mut c_void>() as u32;
+    let mut object: *mut c_void = std::ptr::null_mut();
+    // SAFETY: an interface set with `SetPrivateDataInterface` comes back as
+    // a pointer with a reference of its own, which `from_raw` takes.
+    let piece = unsafe {
+        texture.GetPrivateData(&KEY, &mut size, Some((&raw mut object).cast())).ok()?;
+        if object.is_null() {
+            return None;
+        }
+        let piece = (*object.cast::<Reclaim>()).piece;
+        drop(IUnknown::from_raw(object));
+        piece
+    };
+    let pool = lock(&TEXTURES);
+    let block = pool.blocks.get(piece.block)?.as_ref()?;
+    Some(BLOCK - block.free.free())
+}
+
 /// Makes `texture` give `piece` back when the last reference to it goes.
 fn give_back_with(texture: &ID3D12Resource, piece: Piece) {
-    const KEY: GUID = GUID::from_u128(0x6f0e2f0c_5a59_4b1e_9a3f_7f4d2c9be713);
     let made = Box::into_raw(Box::new(Reclaim { methods: &RECLAIM.0, references: AtomicU32::new(1), piece }));
     // SAFETY: a COM object of ours with one reference, which this takes and
     // drops at the end; the texture takes its own.
