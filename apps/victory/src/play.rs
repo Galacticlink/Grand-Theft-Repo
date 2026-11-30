@@ -224,6 +224,9 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     for (k, v) in o.more.iter().filter_map(|m| m.split_once('=')) {
         s.insert(k.trim().to_owned(), v.trim().to_owned());
     }
+    // Texture use tracked unless the menu says 0: without it textures picked
+    // by index never go, and the card runs past its budget.
+    s.entry("VICTORY_SAMPLED_MARKS".to_owned()).or_insert_with(|| "1".to_owned());
     // For the menu: what it shows as the current choices.
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
     set("VICTORY_MENU_CONSOLE", if series_s { "series-s" } else { "series-x" });

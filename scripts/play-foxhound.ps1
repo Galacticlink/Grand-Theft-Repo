@@ -176,6 +176,9 @@ foreach ($k in $menu.Keys) {
     if ($k -like 'VICTORY_MENU_*') { continue }
     if ($menu[$k]) { $settings[$k] = $menu[$k] } else { $settings.Remove($k) }
 }
+# Texture use tracked unless the menu says 0 (TRACK TEXTURE USE): without it textures picked by index never go, and
+# the card ran 1.5 GB past its budget with the ground black in patches (Julio's drive of 2026-11-29 20:12).
+if (-not $settings.Contains('VICTORY_SAMPLED_MARKS')) { $settings.VICTORY_SAMPLED_MARKS = '1' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 # Julio's overnight bench runs: switches to try, one KEY=value a line, from bench_switches.txt beside the game folder.
 if ($env:JULIO_BENCH) {
