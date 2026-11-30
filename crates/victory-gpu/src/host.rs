@@ -12023,9 +12023,7 @@ struct Presenter {
     meter: Meter,
     composer: Option<crate::compose::Composer>,
     overlay_blend: picture::Blend,
-    panel: panel::Panel,
     notice: panel::Notice,
-    menu: menu::Menu,
     /// Julio's F1 menu and F3 stats panel (his build's look), drawn in place of the two above.
     jmenu: jmenu::Menu,
     jpanel: jpanel::Panel,
@@ -13072,11 +13070,9 @@ impl Host {
                 meter: Meter::new(),
                 composer: None,
                 overlay_blend: picture::Blend::default(),
-                panel: panel::Panel::new(),
                 notice: panel::Notice::new_with_warmup(
                     menu::warmup_seconds().map(menu::warmup_notice).unwrap_or_default(),
                 ),
-                menu: menu::Menu::new(),
                 jmenu: jmenu::Menu::new(),
                 jpanel: jpanel::Panel::new(),
                 leila: leila::Leila::new(),

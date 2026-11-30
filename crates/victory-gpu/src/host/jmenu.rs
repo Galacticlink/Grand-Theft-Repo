@@ -411,7 +411,7 @@ impl Menu {
         let item = &ITEMS[i];
         let value = &self.values[i];
         let shown = index_of(item, value).map_or(value.to_ascii_uppercase(), |n| item.values[n].1.to_owned());
-        let mark = if *value != self.started[i] { if live(item) { "*" } else { "*" } } else { "" };
+        let mark = if *value != self.started[i] { "*" } else { "" };
         (shown, mark)
     }
 
