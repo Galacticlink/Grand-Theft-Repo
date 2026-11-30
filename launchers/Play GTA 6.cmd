@@ -40,7 +40,7 @@ cargo build --release --locked --bin whiplash-nvidia > "%BLOG%" 2>&1 || (echo %C
 set "EXE=%REPO%\target\release\whiplash-nvidia.exe"
 
 rem Julio's extras, on top of Whiplash's play settings (the F1 menu's saved choices still go over them).
-set "MORE=--set VICTORY_LEILA_MENU=1 --set VICTORY_FAULT_UNLOCKED=1"
+set "MORE=--set VICTORY_LEILA_MENU=1 --set VICTORY_FAULT_UNLOCKED=1 --set VICTORY_WINDOW_MAXIMIZED=1"
 if exist "D:\Games\GTA6\victory-icon.ico" set "MORE=%MORE% --set VICTORY_WINDOW_ICON=D:\Games\GTA6\victory-icon.ico"
 
 if /i "%~1"=="bench" (

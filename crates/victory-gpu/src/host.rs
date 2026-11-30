@@ -5409,9 +5409,13 @@ mod bootvideo;
 mod caption;
 mod font;
 pub(crate) mod leila;
+mod jmenu;
+mod jpanel;
+#[allow(dead_code)] // (Whiplash's F1 menu: Julio's, `jmenu`, is drawn in its place.)
 mod menu;
 #[cfg(test)]
 mod order_tests;
+#[allow(dead_code)] // (Whiplash's F3 panel: Julio's, `jpanel`, is drawn in its place.)
 mod panel;
 mod picture;
 mod place;
@@ -12022,6 +12026,9 @@ struct Presenter {
     panel: panel::Panel,
     notice: panel::Notice,
     menu: menu::Menu,
+    /// Julio's F1 menu and F3 stats panel (his build's look), drawn in place of the two above.
+    jmenu: jmenu::Menu,
+    jpanel: jpanel::Panel,
     /// The mod menu (F2; Leila's).
     leila: leila::Leila,
     tearing: bool,
@@ -12558,6 +12565,12 @@ impl Meter {
             // SAFETY: a window handle and a buffer of that length.
             let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
             buffer.truncate(n.max(0) as usize);
+            // Julio (11/29): the title's own caption ("Americas") reads GTRepo.
+            // `VICTORY_CAPTION=<text>` names another; `=title` keeps the title's.
+            let caption = std::env::var("VICTORY_CAPTION").unwrap_or_else(|_| "GTRepo".to_owned());
+            if caption != "title" {
+                buffer = caption.encode_utf16().collect();
+            }
             self.caption = Some(buffer);
         }
         let Some(own) = &self.caption else { return };
@@ -12860,9 +12873,9 @@ impl Host {
                 crate::popwatch::take(&self.device, list, texture)
             };
             bootvideo::draw(self, copy, &back, (width, height), format);
-            p.panel.draw(self, copy, &back, (width, height), format);
+            p.jpanel.draw(self, copy, &back, (width, height), format);
             p.notice.draw(self, copy, &back, (width, height), format);
-            p.menu.draw(&mut p.overlay_blend, self, copy, &back, (width, height), format);
+            p.jmenu.draw(self, copy, &back, (width, height), format);
             p.leila.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
@@ -12962,8 +12975,8 @@ impl Host {
                 showing.end();
                 return None;
             }
-            p.panel.frame(p.meter.line_due());
-            p.menu.frame();
+            p.jpanel.frame(p.meter.line_due());
+            p.jmenu.frame();
             p.leila.frame();
             p.meter.frame(p.hwnd, composed);
             showing.end();
@@ -13064,6 +13077,8 @@ impl Host {
                     menu::warmup_seconds().map(menu::warmup_notice).unwrap_or_default(),
                 ),
                 menu: menu::Menu::new(),
+                jmenu: jmenu::Menu::new(),
+                jpanel: jpanel::Panel::new(),
                 leila: leila::Leila::new(),
                 tearing,
                 presents_tearing: tearing,
