@@ -68,6 +68,7 @@ mod inplace;
 mod port;
 #[cfg(windows)]
 mod land;
+pub mod gpu_ro;
 pub mod list;
 pub mod object;
 pub mod pipeline;

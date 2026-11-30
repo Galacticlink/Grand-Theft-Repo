@@ -130,6 +130,7 @@ pub extern "system" fn XMemVirtualAlloc(
     if placeholder {
         if kind & MEM_REPLACE_PLACEHOLDER != 0 {
             // Part of a placeholder the title split: it stays one.
+            victory_gpu::gpu_ro::title_memory_protected(base as usize, size, asked);
             return base;
         }
         protect = PAGE_NOACCESS;
@@ -221,6 +222,10 @@ pub extern "system" fn XMemVirtualAlloc(
     // makes a placeholder of it all the same.)
     if !at.is_null() && constrained && kind & MEM_COMMIT == 0 && flags & ADDRESS_32BIT != 0 {
         LOW_RESERVATIONS.lock().unwrap_or_else(|e| e.into_inner()).push((at as usize, size));
+    }
+    // (`VICTORY_GPU_RO_NO_BACK`: the range's GPU access is the one asked now.)
+    if !at.is_null() {
+        victory_gpu::gpu_ro::title_memory_protected(at as usize, size, asked);
     }
     note_protection(asked, kind, flags, at as usize, size);
     at
@@ -3195,6 +3200,7 @@ extern "system" fn title_virtual_free(address: *mut c_void, size: usize, kind: u
     if kind & (MEM_PRESERVE_PLACEHOLDER | MEM_COALESCE_PLACEHOLDERS) == 0 {
         victory_gpu::title_memory_freed(address as usize, size);
     }
+    victory_gpu::gpu_ro::title_memory_freeing(address as usize, size);
     // SAFETY: the title's own arguments.
     unsafe { VirtualFree(address, size, kind) }
 }
@@ -3213,6 +3219,7 @@ extern "system" fn title_virtual_query(address: *const c_void, out: *mut MEMORY_
 extern "system" fn title_virtual_protect(address: *const c_void, size: usize, protect: u32, old: *mut u32) -> BOOL {
     use windows_sys::Win32::System::Memory::VirtualProtect;
     materialize_for(address as usize, size, Touch::TitleCall);
+    victory_gpu::gpu_ro::title_memory_reprotected(address as usize, size, protect);
     // SAFETY: the title's own arguments.
     unsafe { VirtualProtect(address, size, protect, old) }
 }
@@ -3357,6 +3364,8 @@ pub(crate) fn module() -> HleModule {
     // (Asked of the environment here, not of [`soft_views`], which says what
     // it does to a log that is not open yet.)
     let soft = std::env::var_os("VICTORY_SOFT_VIEWS").is_some_and(|v| v != "0");
+    // (And for `VICTORY_GPU_RO_NO_BACK`, which forgets what the title reprotects.)
+    let soft = soft || std::env::var_os("VICTORY_GPU_RO_NO_BACK").is_some_and(|v| v != "0");
     let asks = [
         crate::HleExport { name: "VirtualQuery", address: title_virtual_query as *const () as usize },
         crate::HleExport { name: "VirtualProtect", address: title_virtual_protect as *const () as usize },

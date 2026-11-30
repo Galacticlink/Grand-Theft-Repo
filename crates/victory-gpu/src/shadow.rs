@@ -4100,7 +4100,7 @@ impl Shadow {
         }
         self.written.store(true, Ordering::Relaxed);
         let len = len.min(self.left(address));
-        list.defer_gpu_write(self, address as usize, len as usize);
+        crate::gpu_ro::defer(list, self, address, len);
     }
 
     /// Whether all of the copy's title memory was asked for write-combined
