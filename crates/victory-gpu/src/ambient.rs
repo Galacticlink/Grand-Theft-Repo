@@ -525,7 +525,13 @@ fn secondary_level() -> f32 {
 /// (`VICTORY_AMBIENT_LIGHTS`): unset or `on`: 1; `0` or `off`: off; a positive
 /// number: that strength multiplier.
 pub(crate) fn lights_at_start() -> f32 {
-    reflect_parse(std::env::var("VICTORY_AMBIENT_LIGHTS").ok().as_deref())
+    // Off unless asked for in this fork: its light list's places are ReVIctory
+    // dump's and are not checked here, and with it on Julio's trees and bushes
+    // went purple, more the further he drove (11/29).
+    match std::env::var("VICTORY_AMBIENT_LIGHTS").ok().as_deref().map(str::trim) {
+        None | Some("") => 0.0,
+        set => reflect_parse(set),
+    }
 }
 
 fn lights_level() -> f32 {

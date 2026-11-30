@@ -12574,12 +12574,25 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
         let instance = GetModuleHandleW(None)?;
+        // The window's icon from an .ico file on this PC (`VICTORY_WINDOW_ICON`;
+        // unset or unreadable: Windows' default), big and small.
+        let icon = |size: i32| -> HICON {
+            let Some(path) = std::env::var_os("VICTORY_WINDOW_ICON").filter(|p| !p.is_empty()) else {
+                return HICON::default();
+            };
+            let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
+            LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE)
+                .map(|h| HICON(h.0))
+                .unwrap_or_default()
+        };
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
             hInstance: instance.into(),
             lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: icon(GetSystemMetrics(SM_CXICON)),
+            hIconSm: icon(GetSystemMetrics(SM_CXSMICON)),
             ..Default::default()
         };
         RegisterClassExW(&class);

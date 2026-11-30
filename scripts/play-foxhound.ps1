@@ -142,6 +142,10 @@ $settings.VICTORY_WINDOW_MAXIMIZED = '1'
 # Rays miss every node while the structure builder is off: unbuilt structures gave false hits, purple/magenta plants
 # and (likely) black ground (trustno1-coder 0721b910b, Julio's drive of 11/29 22:10).
 $settings.VICTORY_BVH_MISS = '1'
+# The window's icon: victory-icon.ico in the repository folder or beside the game's folder (kept out of the repository).
+foreach ($ico in @((Join-Path $repo 'victory-icon.ico'), (Join-Path (Split-Path (Split-Path $Exe -Parent) -Parent) 'victory-icon.ico'))) {
+    if (Test-Path -LiteralPath $ico) { $settings.VICTORY_WINDOW_ICON = $ico; break }
+}
 $settings.VICTORY_FRONT_SIFT = '1'
 $settings.VICTORY_FLUSH_SIFT = '1'
 

@@ -73,7 +73,7 @@ if defined JULIO_PROFILE (
 echo %C1%Making the shader pipelines%C0% the game used before, ahead of playing (fewer hitches, things load right;
 echo only new ones are made, so after the first time this is quick)...
 set "VICTORY_HOST_WAVE=32"
-"%REPO%\target\%TGT%\victory.exe" warm --used > "D:\Games\GTA6\warm_log.txt" 2>&1
+"%REPO%\target\%TGT%\victory.exe" warm --used > "D:\Games\GTA6\warm_log.txt"
 set "VICTORY_HOST_WAVE="
 echo.
 rem The hardware scan: the first time (or when the hardware changed) what this PC has and what is picked for it.
