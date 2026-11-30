@@ -1,0 +1,13 @@
+Whiplash (Whiplash-NVIDIA) source, mirrored for XSEmu Launcher
+
+Version:    2026.11.30 (the mirror's own label; the tree has no release of its own)
+Mirrored:   2026-11-30
+Mirror:     https://files.zortos.me/whiplash/2026.11.30/whiplash-nvidia-source.zip
+Original:   Whiplash.zip, sha256 e4a67ac6ed038fce5ec536b07a45fd3a101181338d24b78e0ffcebbd90b60a0e, 6991980 bytes, as the Whiplash team
+            handed it out (not hosted on any Git service). This archive is its
+            Whiplash/Whiplash/Whiplash-NVIDIA/ folder.
+Lineage:    Marvisak/VIctory -> fxceless/victory-fork -> trustno1-coder/VIctory-NVIDIA -> the Whiplash team (the tree's own docs/findings.md names this; its README does not).
+Licence:    GPL-3.0-or-later. LICENSE is the original's, unchanged; third-party notices stay in the files that carry them.
+Removed:    macOS metadata (__MACOSX/, ._*, .DS_Store) and prebuilt programs:
+              (none in this tree besides metadata)
+Nothing else was changed or added; this file is the only addition.
