@@ -1523,7 +1523,9 @@ fn over_write(resource: usize, skipped: bool) {
 }
 
 /// Whether uploads from title memory that would run after a host write of
-/// the same texture are left out (`VICTORY_UPLOAD_GUARD=0`: not). The title
+/// the same texture are left out (`VICTORY_UPLOAD_GUARD=1`; off in this fork:
+/// with it on Julio's game ended at decoration bakes, "a host command list
+/// did not close", in the tattoo shop and on the 11/29 drive). The title
 /// records its lists on several threads: the decoration bake's copy into a
 /// character's make-up texture in one list, an upload of that texture from
 /// title memory (noise: the console GPU writes it, not the title) in
@@ -1533,7 +1535,7 @@ fn over_write(resource: usize, skipped: bool) {
 /// face in 4 of 4 runs with the guard).
 fn upload_guard() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_UPLOAD_GUARD").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_UPLOAD_GUARD").is_some_and(|v| v == "1"))
 }
 
 /// The guard's predicates: an upload buffer of 64-bit values, used in turn.

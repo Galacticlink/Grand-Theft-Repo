@@ -4396,11 +4396,12 @@ pub(crate) fn texture_held(resource: This) -> Option<(u32, crate::texture::Diges
 
 /// Whether views placed over a title texture the host copied into read
 /// that texture, and copies into it reach the views placed there before
-/// (`VICTORY_PLACED_COPIED=0`: no, as before). Ported from ScarlettPort.
+/// (`VICTORY_PLACED_COPIED=1`; off in this fork, with the upload guard:
+/// the decoration bake crash). Ported from ScarlettPort.
 #[cfg(windows)]
 pub(crate) fn placed_copied() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PLACED_COPIED").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PLACED_COPIED").is_some_and(|v| v == "1"))
 }
 
 /// The resources [`texture_at`] made for views placed where title texture
