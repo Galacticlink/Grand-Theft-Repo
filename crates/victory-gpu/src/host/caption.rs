@@ -1058,14 +1058,7 @@ mod tests {
         // On, the bar after the window's own text goes straight to the figures
         // (Julio's build: no build name or kind).
         assert!(on.starts_with("Window | 7 fps"), "{on}");
-        if std::env::var("VICTORY_BUILD_NAME").is_ok_and(|name| !name.trim().is_empty()) {
-            return;
-        }
-        let commit = on.strip_prefix("Window | VIctory-ALFRED ").and_then(|rest| rest.split(' ').next());
-        assert!(
-            commit.is_some_and(|c| c == "unknown" || (c.len() == 7 && c.bytes().all(|b| b.is_ascii_hexdigit()))),
-            "the default name: this line's own and the commit's short hash: {on}"
-        );
+        assert!(!on.contains("VIctory-ALFRED"), "{on}");
     }
 
     /// The build's name: by default this line's own and the commit's short
