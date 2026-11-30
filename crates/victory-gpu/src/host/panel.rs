@@ -1027,12 +1027,10 @@ const NOTICE_BANNER: [[u8; 3]; 2] = [[96, 24, 168], [24, 120, 210]];
 const NOTICE_GOLD: [u8; 3] = [255, 196, 40];
 
 /// A notice line's colour by what it says: green for what runs, orange for
-/// what does not, gold for the first start's warm-up, white otherwise.
+/// what does not, white otherwise (the first start's warm-up is gold).
 fn notice_colour(line: &str) -> [u8; 3] {
     let has = |w: &str| line.split(|c: char| !c.is_ascii_alphanumeric()).any(|x| x == w);
-    if has("WARM") || has("WARMING") || has("FIRST") || has("SHADERS") {
-        NOTICE_GOLD
-    } else if has("NOT") || has("OFF") || has("MISSING") || has("NO") || has("FAILED") || has("UNAVAILABLE") {
+    if has("NOT") || has("OFF") || has("MISSING") || has("NO") || has("FAILED") || has("UNAVAILABLE") {
         ORANGE
     } else if has("ON") || has("READY") || has("RUNS") || has("RUNNING") {
         GREEN
@@ -1046,6 +1044,7 @@ fn notice_colour(line: &str) -> [u8; 3] {
 /// every build, nothing without a notice.
 pub(super) struct Notice {
     lines: Vec<String>,
+    colours: Vec<[u8; 3]>,
     logical: (u32, u32),
     since: Option<Instant>,
     buffers: Option<NoticeBuffers>,
@@ -1057,16 +1056,19 @@ impl Notice {
     /// Creates a startup notice combining optional first-launch warmup lines
     /// (from `host/menu.rs`) with `crate::streamline::notice()`.
     pub(super) fn new_with_warmup(warmup: Vec<String>) -> Notice {
+        let warm = warmup.len();
         let lines: Vec<String> = warmup
             .into_iter()
             .chain(crate::streamline::notice())
             .map(|l| l.to_ascii_uppercase())
             .collect();
+        // The first start's warm-up in gold, the rest by what it says.
+        let colours = lines.iter().enumerate().map(|(i, l)| if i < warm { NOTICE_GOLD } else { notice_colour(l) }).collect();
         let columns = lines.iter().map(|l| l.len() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
         // Julio's look (11/30): a GTRepo banner over the lines, as the F1 menu's.
         let width = (columns * 6 + 16).max(NOTICE_TITLE.len() as u32 * 12 + 24);
         let logical = (width, NOTICE_HEAD + 3 + lines.len() as u32 * 10 + 5);
-        Notice { done: lines.is_empty(), lines, logical, since: None, buffers: None, written: false }
+        Notice { done: lines.is_empty(), lines, colours, logical, since: None, buffers: None, written: false }
     }
 
     /// Records the copy of the notice onto `back` (as [`Panel::draw`]), at
@@ -1110,7 +1112,7 @@ impl Notice {
             canvas.rect(0, NOTICE_HEAD, w, 1, NOTICE_GOLD);
             for (i, line) in self.lines.iter().enumerate() {
                 let y = NOTICE_HEAD + 4 + i as u32 * 10;
-                let colour = notice_colour(line);
+                let colour = self.colours[i];
                 canvas.rect(3, y, 2, 7, colour);
                 canvas.text(9, y, 1, colour, &trunc(line, NOTICE_COLUMNS as usize));
             }
@@ -1180,7 +1182,6 @@ mod tests {
     fn notice_lines_are_coloured_by_what_they_say() {
         assert_eq!(notice_colour("DLSS FRAME GENERATION ON"), GREEN);
         assert_eq!(notice_colour("FRAME GENERATION NOT AVAILABLE"), ORANGE);
-        assert_eq!(notice_colour("WARMING SHADERS"), NOTICE_GOLD);
         assert_eq!(notice_colour("PRESS F1"), WHITE);
     }
 
