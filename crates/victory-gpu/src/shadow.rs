@@ -6851,7 +6851,10 @@ mod window_tests {
 
         // The launcher's 64 KiB minimum spends the allowance before the large copy arrives.
         assert_eq!(run(64 << 10), (1294, false, 1294 * MIB));
-        assert_eq!(run(default_min), (0, true, LARGE));
+        // A 16 MiB minimum (the default before 65dc0af3) keeps the allowance for the large copy.
+        assert_eq!(run(16 * MIB), (0, true, LARGE));
+        // Since 65dc0af3 a card of 12 GiB or less keeps copies from half a MiB.
+        assert_eq!(default_min, 512 << 10);
     }
 
     #[test]
