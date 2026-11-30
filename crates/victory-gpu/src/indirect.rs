@@ -3479,7 +3479,7 @@ void main(uint3 g : SV_GroupID) {
     /// clamp of parts says its two lines otherwise and keeps the rest.
     #[test]
     fn the_clamp_of_one_keeps_its_text_and_the_clamp_of_parts_two_lines() {
-        assert_eq!((SOURCE.len(), fnv(SOURCE)), (7340, 0x2e58_920c_eede_e1a1), "the clamp's text changed");
+        assert_eq!((SOURCE.len(), fnv(SOURCE)), (7010, 0x7160_2f27_ca2d_291a), "the clamp's text changed");
         assert_eq!((SOURCE.matches(BOUND_LINE).count(), SOURCE.matches(STORE_LINE).count()), (1, 1));
         for parts in SPLIT_MIN..=SPLIT_MOST {
             let text = parts_source(parts);
