@@ -1597,7 +1597,18 @@ fn record(list: *mut c_void, textures: &Textures, camera: &plan::Camera, pre_exp
     };
     let sizes: Vec<(u32, Option<[u32; 2]>)> = plan::MODES.iter().map(|&m| (m, optimal(&mut calls, m))).collect();
     let optimal_of_mode = |m: u32| sizes.iter().find(|s| s.0 == m).and_then(|s| s.1);
-    let mode = plan::pick_mode(camera.render, output, optimal_of_mode)
+    let by_plugin = plan::pick_mode_by(camera.render, output, &optimal_of_mode);
+    if by_plugin.is_none() {
+        // Once: the plugin's sizes hold no mode for this render (a driver-side
+        // DLSS override, foxhound#10); DLSS's scale factors choose instead.
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Relaxed) {
+            let answered: Vec<(&str, Option<[u32; 2]>)> = sizes.iter().map(|&(m, size)| (plan::sl_mode_name(m), size)).collect();
+            tracing::warn!(render = ?camera.render, ?output, ?answered, "DLSS's sizes hold no mode for the render; the mode is chosen by DLSS's scale factors");
+        }
+    }
+    let mode = by_plugin
+        .or_else(|| plan::pick_mode(camera.render, output, |_| None))
         .ok_or_else(|| format!("no DLSS mode takes a {:?} render for a {output:?} output", camera.render))?;
     let mut options = abi::DlssOptions::new(mode, output, plan.asked.preset);
     options.pre_exposure = if pre_exposure > 0.0 { pre_exposure } else { 1.0 };
