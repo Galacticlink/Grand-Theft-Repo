@@ -2938,6 +2938,13 @@ pub(crate) fn written_since_taken(at: usize, len: usize) -> bool {
 /// For view memory: the pages of `[start, end)`'s blocks written since
 /// they were last guarded (all of a block's pages), guarding them again
 /// before the caller copies them. `None` if the memory is not a view.
+/// `VICTORY_GUARD_LOOK_ALONE=1`: [`guard`]'s looks take the guards' lock
+/// alone, as before.
+fn look_alone() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_GUARD_LOOK_ALONE").is_some_and(|v| v == "1"))
+}
+
 fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     // A range whose first block the guards hold already (read-only by our
     // hand, or noted absent) is a view: no question to Windows. The
@@ -2950,8 +2957,14 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     let (first, last) = (start / BLOCK, end.div_ceil(BLOCK));
     let known = !*ASK.get_or_init(|| std::env::var_os("VICTORY_GUARD_ASK").is_some_and(|v| v == "1"))
         && (PROTECTED.any(first, first + 1) || {
-            let g = guards_timed();
-            g.protected.contains(first) || g.absent.contains(first)
+            // (A look: shared, unless `VICTORY_GUARD_LOOK_ALONE=1`.)
+            if look_alone() {
+                let g = guards_timed();
+                g.protected.contains(first) || g.absent.contains(first)
+            } else {
+                let g = guards_timed_shared();
+                g.protected.contains(first) || g.absent.contains(first)
+            }
         });
     if !known && !is_view(start, end) {
         return None;
@@ -2961,6 +2974,19 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     // runtime's. Windows is asked with the lock not held (the range is, no
     // other thread asks about it: `ASKING`); what the runtime tells meanwhile
     // takes the block out of the set, and it is looked at as any other.
+    // The look whether nothing changed is made under the lock shared: on
+    // Julio's PC (profile of 11/30) the refreshing threads queued behind one
+    // another for it alone, 12% of the submitting thread's time. A fault that
+    // opened a block and is not settled yet is seen by `unsettled`, and such a
+    // range goes the way below, under the lock alone (which settles it).
+    if !look_alone() {
+        let g = guards_timed_shared();
+        if g.clean.range(first..last).count() == last - first && !BESIDE.any(first, last) && !unsettled(first, last) {
+            #[cfg(feature = "diagnostics")]
+            tally(3, 1);
+            return Some(Vec::new());
+        }
+    }
     let unsure: Vec<usize> = {
         let g = guards_timed();
         if g.clean.range(first..last).count() == last - first && !BESIDE.any(first, last) && !unsettled(first, last) {
