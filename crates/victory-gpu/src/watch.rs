@@ -4388,40 +4388,6 @@ pub(crate) mod test_books {
     }
 }
 
-/// Held by every test of this file: the guards, the views and the askings
-/// are global, so tests beside each other see each other's (a fault entry
-/// one test queues is settled by another's lock; a view mapped beside
-/// another's guarded block makes it told as written). As trustno1-coder/
-/// VIctory-NVIDIA's `one_view_test` (after TaynanGT/Vice-Tay#246). Taken
-/// again on a thread that holds it, it is not waited for.
-#[cfg(test)]
-pub(crate) fn one_view_test() -> ViewTest {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    if VIEW_TEST_HELD.get() {
-        return ViewTest(None);
-    }
-    let held = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    VIEW_TEST_HELD.set(true);
-    ViewTest(Some(held))
-}
-
-#[cfg(test)]
-thread_local! {
-    static VIEW_TEST_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// [`one_view_test`]'s hold: the lock, unless this thread had it already.
-#[cfg(test)]
-pub(crate) struct ViewTest(Option<std::sync::MutexGuard<'static, ()>>);
-
-#[cfg(test)]
-impl Drop for ViewTest {
-    fn drop(&mut self) {
-        if self.0.take().is_some() {
-            VIEW_TEST_HELD.set(false);
-        }
-    }
-}
 
 #[cfg(test)]
 mod parts_tests {

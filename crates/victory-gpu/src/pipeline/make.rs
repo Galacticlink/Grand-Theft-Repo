@@ -979,6 +979,8 @@ mod tests {
                 #[cfg(windows)]
                 ambient: None,
                 #[cfg(windows)]
+                mirror: None,
+                #[cfg(windows)]
                 translated: OnceLock::new(),
             })
         };
