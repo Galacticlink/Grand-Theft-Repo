@@ -2574,9 +2574,8 @@ impl HostHeap {
         }
         let claim = TextureRecheck { checking: &self.checking, index };
         let textures = self.queue(super::queue_site::DUE);
-        // (Through `entry`, which also finds it with `VICTORY_DUE_INDEX=1`.)
-        let entry = textures.entry(index).filter(|e| e.write == write)?;
-        let current = entry.due <= frame && textures.checked(index) == Some(expected);
+        let pos = textures.same_pos(index, write)?;
+        let current = textures.entries[pos].due <= frame && textures.checked(index) == Some(expected);
         drop(textures);
         current.then_some(claim)
     }
