@@ -5408,6 +5408,7 @@ mod alive_tests;
 mod bootvideo;
 mod caption;
 mod font;
+pub(crate) mod leila;
 mod menu;
 #[cfg(test)]
 mod order_tests;
@@ -12021,6 +12022,8 @@ struct Presenter {
     panel: panel::Panel,
     notice: panel::Notice,
     menu: menu::Menu,
+    /// The mod menu (F2; Leila's).
+    leila: leila::Leila,
     tearing: bool,
     presents_tearing: bool,
     present_refused: bool,
@@ -12578,10 +12581,27 @@ impl Meter {
                 .name("victory-caption".into())
                 .spawn(|| {
                     let mut sampler = caption::Sampler::new();
+                    let mut iconed = 0usize;
                     loop {
                         let next = if caption::on() { Some(PENDING.wait()) } else { PENDING.take() };
                         match next {
                             Some((hwnd, posted)) => {
+                                // The window is the title's (its class, its icon): Julio's icon
+                                // is given to it once (`VICTORY_WINDOW_ICON`), posted, so nothing
+                                // waits for the title's thread.
+                                if hwnd != iconed {
+                                    iconed = hwnd;
+                                    for (which, size) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                                        // SAFETY: plain calls; the icon is kept for the run.
+                                        let icon = window_icon(unsafe { GetSystemMetrics(size) });
+                                        if !icon.is_invalid() {
+                                            // SAFETY: a window handle; a posted message.
+                                            let _ = unsafe {
+                                                PostMessageW(Some(HWND(hwnd as *mut _)), WM_SETICON, WPARAM(which as usize), LPARAM(icon.0 as isize))
+                                            };
+                                        }
+                                    }
+                                }
                                 let text = caption::finish(posted, || sampler.sample());
                                 caption::time_set(|| {
                                     // SAFETY: a window handle and a NUL-terminated text.
@@ -12843,6 +12863,7 @@ impl Host {
             p.panel.draw(self, copy, &back, (width, height), format);
             p.notice.draw(self, copy, &back, (width, height), format);
             p.menu.draw(&mut p.overlay_blend, self, copy, &back, (width, height), format);
+            p.leila.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -12943,6 +12964,7 @@ impl Host {
             }
             p.panel.frame(p.meter.line_due());
             p.menu.frame();
+            p.leila.frame();
             p.meter.frame(p.hwnd, composed);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -13042,6 +13064,7 @@ impl Host {
                     menu::warmup_seconds().map(menu::warmup_notice).unwrap_or_default(),
                 ),
                 menu: menu::Menu::new(),
+                leila: leila::Leila::new(),
                 tearing,
                 presents_tearing: tearing,
                 present_refused: false,
@@ -14085,6 +14108,19 @@ extern "system" fn window_proc(
 ) -> LRESULT {
     // SAFETY: the default handling for our window.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+/// The window's icon from an .ico file on this PC (`VICTORY_WINDOW_ICON`;
+/// unset or unreadable: none, Windows' default), `size` pixels square.
+fn window_icon(size: i32) -> HICON {
+    let Some(path) = std::env::var_os("VICTORY_WINDOW_ICON").filter(|p| !p.is_empty()) else {
+        return HICON::default();
+    };
+    let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
+    // SAFETY: a NUL-terminated path; the icon is kept for the run.
+    unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE) }
+        .map(|h| HICON(h.0))
+        .unwrap_or_default()
 }
 
 fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {

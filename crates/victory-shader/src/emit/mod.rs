@@ -132,6 +132,10 @@ mod valu_tests;
 mod waterfall_tests;
 #[cfg(test)]
 mod wave64_programs;
+mod water_light_writers;
+#[allow(dead_code)]
+mod water_tile_append;
+mod water_tile_slots;
 #[cfg(all(test, windows))]
 mod wave64_tests;
 mod wave;
@@ -687,7 +691,7 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
         .part(FourCC::DXIL)
         .or(c.part(FourCC::ACCC))
         .ok_or(ShaderError::Malformed("no DXIL part"))?;
-    let native = crate::native_programs(dxil.data)?
+    let mut native = crate::native_programs(dxil.data)?
         .into_iter()
         .find(|p| {
             matches!(
@@ -699,6 +703,22 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
             offset: 0,
             what: "a container without a vertex, pixel, compute or mesh program",
         })?;
+    // The water's tiled light on a host of 32-lane waves (Julio's build, from VIctory-NVIDIA
+    // 69e7e009 and readmet3xt-lab/foxhound 85b56b990): a list slot per lane in GenerateTiles
+    // (`VICTORY_WATER_TILE_SLOTS=0`: as built), the tiles with local lights lit by the plain
+    // program (`VICTORY_WATER_LOCAL_PLAIN=0`), every lane of the two light programs storing the
+    // tile's column (`VICTORY_WATER_ALL_WRITE=0`). The dark block beside a lit boat.
+    if lower::host_max_wave() == 32 {
+        if c.digest == water_tile_slots::CONTAINER && water_tile_slots::on() {
+            water_tile_slots::rewrite(&mut native);
+        }
+        if c.digest == water_tile_append::CONTAINER_ID && water_tile_append::local_plain() {
+            let _ = water_tile_append::local_to_plain(&mut native);
+        }
+        if water_light_writers::on() {
+            water_light_writers::rewrite(&c.digest, &mut native);
+        }
+    }
     let p = crate::spill::build(&native)?;
     // Structurisation first: tracing per-lane descriptors needs it (its
     // failure is reported after the earlier stages').

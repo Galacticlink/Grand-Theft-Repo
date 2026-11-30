@@ -155,6 +155,8 @@ fn warm(
     );
     let bad_out =
         Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&bad_file)?);
+    // Julio's build: a coloured bar on the console while the pipelines are made.
+    let bar = Mutex::new(crate::progress::Bar::new("Making shader pipelines", all.len()));
     run_batches(
         &all,
         jobs,
@@ -175,6 +177,7 @@ fn warm(
                 state.1 += 1;
             }
             let count = state.0.len();
+            lock(&bar).set(count + state.2);
             if count.is_multiple_of(1000) {
                 println!("{count} of {}, {:.0} s", all.len(), began.elapsed().as_secs_f64());
             }
@@ -188,6 +191,7 @@ fn warm(
             lock(&state).2 += 1;
         },
     )?;
+    bar.into_inner().unwrap_or_else(|e| e.into_inner()).finish();
     let (mut times, refused, crashed) = state.into_inner().unwrap_or_else(|e| e.into_inner());
     times.sort_by(f64::total_cmp);
     let at = |q: f64| times.get((times.len() as f64 * q) as usize).copied().unwrap_or(0.0);

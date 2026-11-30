@@ -1495,7 +1495,7 @@ mod host {
 
     /// Whether the F1 settings menu is shown (`victory_gpu::SETTINGS_MENU_OPEN`).
     fn settings_menu_open() -> bool {
-        victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+        victory_gpu::menu_open()
     }
 
     impl Host {
