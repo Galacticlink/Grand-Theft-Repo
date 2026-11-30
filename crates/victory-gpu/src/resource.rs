@@ -3053,17 +3053,33 @@ fn slot_evict(memory: Option<[u64; 4]>) {
         used
     };
     let line = room_line(budget);
-    if used <= line {
+    // Under the line, from 80 % of the budget with four blocks' worth of
+    // holes in blocks under half full: those blocks' idle copies go, so the
+    // blocks empty and go back (zeex64's evacuation in ReVIctory,
+    // `VICTORY_POOL_EVACUATE`, on).
+    let block = crate::pool::TEXTURE_BLOCK;
+    let evacuate = used <= line
+        && std::env::var_os("VICTORY_POOL_EVACUATE").is_none_or(|v| v != "0")
+        && u128::from(used) * 100 >= u128::from(budget) * 80
+        && crate::pool::sparse_holes() >= 4 * block;
+    if used <= line && !evacuate {
         return;
     }
+    // At once when the system changed the budget (`crate::vram`), else at
+    // most once a second.
+    let changed = crate::vram::budget_changed(crate::host::host().and_then(|h| h.adapter()));
     let last = LAST.load(Relaxed);
-    if now_ms < last + 1000 || LAST.compare_exchange(last, now_ms, Relaxed, Relaxed).is_err() {
+    if (!changed && now_ms < last + 1000) || LAST.compare_exchange(last, now_ms, Relaxed, Relaxed).is_err() {
         return;
     }
     let Some(cutoff) = cutoff else {
         return;
     };
-    let need = (used - line.saturating_sub(budget / 100 * 6)).min(MOST_A_PASS);
+    let need = if evacuate {
+        (crate::pool::sparse_holes() / 2).min(4 * block)
+    } else {
+        (used - line.saturating_sub(budget / 100 * 6)).min(MOST_A_PASS)
+    };
     let taken: std::collections::HashSet<usize> = {
         let mut taken = TAKEN.lock().unwrap_or_else(|e| e.into_inner());
         taken.retain(|&(_, at)| now_ms < at + PROTECT_MS);
@@ -3118,6 +3134,10 @@ fn slot_evict(memory: Option<[u64; 4]>) {
         })
         .collect();
     ordered.sort_unstable();
+    if evacuate {
+        // Only copies in blocks under half full.
+        ordered.retain(|&(fill, ..)| fill < block / 2);
+    }
     let (mut went, mut bytes, mut sum) = (0u64, 0u64, 0u64);
     for (_, _, at, size) in ordered {
         if sum >= need {
@@ -3175,7 +3195,8 @@ fn slot_evict(memory: Option<[u64; 4]>) {
             mb = bytes >> 20,
             card_used_mb = used >> 20,
             line_mb = line >> 20,
-            "slot eviction: idle texture copies let go with their slots, the card past its line (VICTORY_SLOT_EVICT=0: never)"
+            evacuate,
+            "slot eviction: idle texture copies let go with their slots, the card past its line or sparse blocks emptied (VICTORY_SLOT_EVICT=0: never)"
         );
     }
 }

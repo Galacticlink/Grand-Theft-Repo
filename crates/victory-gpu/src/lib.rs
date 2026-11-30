@@ -18,6 +18,8 @@
 #[cfg(windows)]
 mod ambient;
 #[cfg(windows)]
+mod vram;
+#[cfg(windows)]
 mod vrs;
 #[cfg(windows)]
 mod mirror;

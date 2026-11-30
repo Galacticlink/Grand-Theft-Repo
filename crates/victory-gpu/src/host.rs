@@ -1091,6 +1091,11 @@ fn create() -> windows::core::Result<Host> {
             .and_then(|factory| factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()))
             .ok();
         tracing::info!("host D3D12 device ready");
+        if let Some(adapter) = adapter.as_ref() {
+            // The card's memory reserved, and the budget's changes told
+            // (`crate::vram`, after zeex64's ReVIctory).
+            crate::vram::watch(adapter);
+        }
         crate::upload::reserve_early();
         Ok(Host {
             device,
@@ -11039,6 +11044,11 @@ impl Host {
     /// bytes: the budget and the use of the card's own memory, then of the
     /// PC's memory shared with the card (where the system moves what does
     /// not fit on the card).
+    /// The adapter, for `crate::vram`.
+    pub(crate) fn adapter(&self) -> Option<&IDXGIAdapter3> {
+        self.adapter.as_ref()
+    }
+
     pub(crate) fn video_memory(&self) -> Option<[u64; 4]> {
         let adapter = self.adapter.as_ref()?;
         let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();

@@ -662,6 +662,21 @@ pub(crate) fn begun_before(texture: &ID3D12Resource) -> Option<u64> {
     unseen.get(&raw).copied().filter(|&begun| begun > finished)
 }
 
+/// Bytes free in texture blocks less than half full: holes slot eviction's
+/// evacuation may empty (`crate::resource::slot_evict`).
+pub(crate) fn sparse_holes() -> u64 {
+    lock(&TEXTURES)
+        .blocks
+        .iter()
+        .flatten()
+        .map(|b| b.free.free())
+        .filter(|&free| free > BLOCK / 2 && free < BLOCK)
+        .sum()
+}
+
+/// The size of a texture block.
+pub(crate) const TEXTURE_BLOCK: u64 = BLOCK;
+
 /// The private data key of a pooled texture's [`Reclaim`].
 const KEY: GUID = GUID::from_u128(0x6f0e2f0c_5a59_4b1e_9a3f_7f4d2c9be713);
 
