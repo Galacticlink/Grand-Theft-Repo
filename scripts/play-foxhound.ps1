@@ -210,6 +210,9 @@ foreach ($k in $menu.Keys) {
 # Texture use tracked unless the menu says 0 (TRACK TEXTURE USE): without it textures picked by index never go, and
 # the card ran 1.5 GB past its budget with the ground black in patches (Julio's drive of 2026-11-29 20:12).
 if (-not $settings.Contains('VICTORY_SAMPLED_MARKS')) { $settings.VICTORY_SAMPLED_MARKS = '1' }
+# The title's write faults open their blocks without the guards' lock: on Julio's PC (bench run 60, 2026-11-30) the
+# submitting thread's preparing went from 43.3-44.8 ms a frame to 40.8, the mean 16-17.4 fps to 18.1, no errors.
+if (-not $settings.Contains('VICTORY_FAULT_UNLOCKED')) { $settings.VICTORY_FAULT_UNLOCKED = '1' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 # Julio's overnight bench runs: switches to try, one KEY=value a line, from bench_switches.txt beside the game folder.
 if ($env:JULIO_BENCH) {
