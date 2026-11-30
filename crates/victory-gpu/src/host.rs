@@ -1476,8 +1476,9 @@ fn fresh_open() -> bool {
 static FRESH_OPEN: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
 
 /// Whether host lists' preludes come from one shared pool
-/// (`VICTORY_PRELUDE_POOL=1`; off by default. From skornuta/victory-fork's
-/// memory stack, 4b8ff9e9).
+/// (`VICTORY_PRELUDE_POOL`, on; `=0`: each list its own. From skornuta/victory-fork's
+/// memory stack, 4b8ff9e9; zeex64's ReVIctory measured 2.1-2.3 GB of command
+/// memory saved with its own pool, 3a4aeb18e).
 ///
 /// A prelude runs in one submission only: the transitions, twin copies and
 /// uploads its list needs before it, recorded again at each submission of
@@ -1490,7 +1491,7 @@ static FRESH_OPEN: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomi
 /// [`PRELUDE_POOL_IDLE`] are let go.
 pub(crate) fn prelude_pool() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PRELUDE_POOL").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PRELUDE_POOL").is_none_or(|v| v != "0"))
 }
 
 /// The most idle preludes the pool keeps.
