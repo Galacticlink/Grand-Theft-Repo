@@ -488,6 +488,10 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
 /// program as the title has it: on a host of 32-lane waves the water light's tile lists take
 /// a slot a lane ([`water_tile_slots`]). [`translate`] does this itself; a caller that parses
 /// the container and calls [`emit`] calls this first. Returns whether the program changed.
+#[allow(dead_code)]
+mod water_tile_append;
+mod water_light_writers;
+
 pub fn host_form(c: &Container, native: &mut NativeProgram) -> bool {
     lower::host_max_wave() == 32
         && c.digest == water_tile_slots::CONTAINER
@@ -516,6 +520,15 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
     // The water light's tile lists on a host of 32-lane waves: a slot a lane
     // ([`water_tile_slots`]), so no tile is lost between the two host waves of a group.
     host_form(&c, &mut native);
+    // The water's tiled light on a host of 32-lane waves (readmet3xt-lab/foxhound 85b56b990): the
+    // tiles with local lights go to the plain list (`VICTORY_WATER_LOCAL_PLAIN=0`: as built), and
+    // every lane of the two light programs stores the tile's column (`VICTORY_WATER_ALL_WRITE=0`).
+    if lower::host_max_wave() == 32 && c.digest == water_tile_append::CONTAINER_ID && water_tile_append::local_plain() {
+        let _ = water_tile_append::local_to_plain(&mut native);
+    }
+    if lower::host_max_wave() == 32 && water_light_writers::on() {
+        water_light_writers::rewrite(&c.digest, &mut native);
+    }
     let p = crate::spill::build(&native)?;
     // Structurisation first: tracing per-lane descriptors needs it (its
     // failure is reported after the earlier stages').
@@ -669,6 +682,9 @@ pub fn emit(
                     | [0xb3, 0x0a, 0x8c, 0x4e, 0xe5, 0x8b, 0x40, 0x88, 0x85, 0x61, 0xd5, 0x2b, 0x15, 0xa8, 0x0a, 0xe2]
                     | [0x27, 0x7f, 0x65, 0x9e, 0x06, 0xf0, 0x2b, 0xa2, 0x68, 0x5a, 0xff, 0x1d, 0x0d, 0xf0, 0x3f, 0x5e]
                     | [0x4f, 0xa5, 0x83, 0x20, 0xd7, 0x61, 0xbf, 0x55, 0x81, 0x20, 0xf9, 0x2c, 0x19, 0xd3, 0x84, 0xaa]
+                    // `GpuParticleEmit:CS_Emit_Dynamic_Model_AttachMesh` (407eca669212d400, groups of 64):
+                    // refused otherwise and its dispatches dropped every frame (readmet3xt-lab/foxhound 4ec928a61).
+                    | [0x37, 0x0e, 0x87, 0xce, 0x06, 0x2b, 0x9a, 0x4d, 0xed, 0x2a, 0xa7, 0x90, 0xf9, 0xea, 0x6b, 0xfd]
                     | [0xe4, 0x91, 0x94, 0x2b, 0xdc, 0xb5, 0x01, 0x47, 0x3a, 0x9a, 0x4a, 0x00, 0xa0, 0xbd, 0x59, 0x33]
                     | [0xd3, 0x2c, 0xbc, 0xbf, 0xff, 0x6a, 0x0c, 0x04, 0x80, 0xb5, 0x06, 0xd8, 0xf7, 0xd6, 0x58, 0xf9]
                     | [0xc0, 0xf4, 0xa2, 0x3c, 0xaa, 0xa3, 0xe2, 0x34, 0xdc, 0xac, 0x7c, 0x40, 0x4c, 0x57, 0x48, 0x57]
