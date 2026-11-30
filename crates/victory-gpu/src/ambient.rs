@@ -891,7 +891,13 @@ float sky_lit() {
 bool garbage(float3 c) {
     float lo = min(c.r, c.b);
     float hi = max(c.r, c.b);
-    return c.g < 0.1 * lo && lo > 0.35 * hi && hi > 0.15;
+    if (c.g < 0.1 * lo && lo > 0.35 * hi && hi > 0.15) return true;
+    // On NVIDIA (this fork's runs, 11/29): violet and blue-violet, the
+    // false hits of the unbuilt structures (purple trees and bushes). The
+    // sky's light keeps green above 0.4x blue and sunsets keep blue low, so
+    // neither is flagged (the fork's resolve filter before ReVIctory's).
+    if (c.g < 0.5 * lo && hi > 0.02) return true;
+    return c.b > 2.5 * c.g && c.b > c.r && c.b > 0.02;
 }
 
 // The octave of a brightness among BINS (0: black, below 2^-16).
@@ -1361,6 +1367,17 @@ void raise(uint3 at : SV_DispatchThreadID) {
 
     float3 was = unpack(light[p]);
     bool is_bad = garbage(was);
+    // Any other hue of it far from the estimate's (teal, green, in blocks):
+    // the title's value is kept only with the light this frame shows
+    // (the fork's VICTORY_AMBIENT_HUE, 0.15).
+    {
+        float ws = was.r + was.g + was.b;
+        float fs = found_u.r + found_u.g + found_u.b;
+        if (!is_bad && ws > 0.02 && fs > 1e-4) {
+            float3 d = abs(was / ws - found_u / fs);
+            is_bad = max(d.r, max(d.g, d.b)) > 0.15;
+        }
+    }
     if (is_bad) was = 0.0;
     float left = dot(was, LUMA);
     float has = left;
@@ -1861,7 +1878,13 @@ bool ok3(float3 v) { return !(any(isnan(v)) || any(isinf(v))); }
 bool garbage(float3 c) {
     float lo = min(c.r, c.b);
     float hi = max(c.r, c.b);
-    return c.g < 0.1 * lo && lo > 0.35 * hi && hi > 0.15;
+    if (c.g < 0.1 * lo && lo > 0.35 * hi && hi > 0.15) return true;
+    // On NVIDIA (this fork's runs, 11/29): violet and blue-violet, the
+    // false hits of the unbuilt structures (purple trees and bushes). The
+    // sky's light keeps green above 0.4x blue and sunsets keep blue low, so
+    // neither is flagged (the fork's resolve filter before ReVIctory's).
+    if (c.g < 0.5 * lo && hi > 0.02) return true;
+    return c.b > 2.5 * c.g && c.b > c.r && c.b > 0.02;
 }
 
 float title_light() { return asfloat(stats.Load(TITLE_AT)); }

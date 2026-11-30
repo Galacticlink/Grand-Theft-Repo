@@ -11242,11 +11242,29 @@ impl Meter {
             let _ = std::thread::Builder::new()
                 .name("victory-caption".into())
                 .spawn(|| {
+                    let mut iconed = 0usize;
                     loop {
                         let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
                         match next {
                             // SAFETY: a window handle and a NUL-terminated text.
                             Some((hwnd, text)) => unsafe {
+                                // The window is the title's (its class, its icon): ours is
+                                // given to it once (`VICTORY_WINDOW_ICON`), posted, so
+                                // nothing waits for the title's thread.
+                                if hwnd != iconed {
+                                    iconed = hwnd;
+                                    for (which, size) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                                        let icon = window_icon(GetSystemMetrics(size));
+                                        if !icon.is_invalid() {
+                                            let _ = PostMessageW(
+                                                Some(HWND(hwnd as *mut _)),
+                                                WM_SETICON,
+                                                WPARAM(which as usize),
+                                                LPARAM(icon.0 as isize),
+                                            );
+                                        }
+                                    }
+                                }
                                 let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(text.as_ptr()));
                             },
                             None => std::thread::sleep(std::time::Duration::from_millis(100)),
@@ -12569,22 +12587,25 @@ extern "system" fn window_proc(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
+/// The window's icon from an .ico file on this PC (`VICTORY_WINDOW_ICON`;
+/// unset or unreadable: none, Windows' default), `size` pixels square.
+fn window_icon(size: i32) -> HICON {
+    let Some(path) = std::env::var_os("VICTORY_WINDOW_ICON").filter(|p| !p.is_empty()) else {
+        return HICON::default();
+    };
+    let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
+    // SAFETY: a NUL-terminated path; the icon is kept for the run.
+    unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE) }
+        .map(|h| HICON(h.0))
+        .unwrap_or_default()
+}
+
 fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
     const CLASS: PCWSTR = w!("VIctory");
     // SAFETY: registers our class once and creates a window of it.
     unsafe {
         let instance = GetModuleHandleW(None)?;
-        // The window's icon from an .ico file on this PC (`VICTORY_WINDOW_ICON`;
-        // unset or unreadable: Windows' default), big and small.
-        let icon = |size: i32| -> HICON {
-            let Some(path) = std::env::var_os("VICTORY_WINDOW_ICON").filter(|p| !p.is_empty()) else {
-                return HICON::default();
-            };
-            let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
-            LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE)
-                .map(|h| HICON(h.0))
-                .unwrap_or_default()
-        };
+        let icon = window_icon;
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
