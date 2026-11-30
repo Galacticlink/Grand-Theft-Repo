@@ -18,6 +18,8 @@
 #[cfg(windows)]
 mod ambient;
 #[cfg(windows)]
+mod live;
+#[cfg(windows)]
 mod vram;
 #[cfg(windows)]
 mod vrs;
