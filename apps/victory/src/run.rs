@@ -251,6 +251,14 @@ pub fn run(
         let size = image.info().size_of_image as usize;
         // SAFETY: the image stays mapped, and nothing of it has run yet.
         unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
+        // Glass in the screen-space reflections (`VICTORY_GLASS_SSR=1`, off;
+        // zeex64's ReVIctory b1d65e8bd): the reflection pre-pass's mask from
+        // opaque and water to opaque, glass and water.
+        #[cfg(windows)]
+        // SAFETY: the image stays mapped and nothing of it has run yet.
+        unsafe {
+            victory_loader::glass_ssr::apply_asked(image.base(), size)
+        };
         // The title's own detail settings asked for (VICTORY_LOD_SCALE, VICTORY_SMALL_CULL,
         // VICTORY_VEHICLE_LOD_BIAS, VICTORY_LOW_SHADOWS, VICTORY_LOW_VOLUMETRIC; F1: PICTURE),
         // each only where the title's bytes are the ones of build 1.0.2.1.

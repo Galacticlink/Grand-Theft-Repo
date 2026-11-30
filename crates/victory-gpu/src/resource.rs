@@ -2939,6 +2939,7 @@ pub(crate) fn let_go_idle() {
     // (a lock taken twice by one thread waits for ever).
     drop(all);
     slot_evict(memory);
+    repack(memory);
     SWEPT_US[0].fetch_add(1, Relaxed);
     SWEPT_US[1].fetch_add(began.elapsed().as_micros() as u64, Relaxed);
     SWEPT_US[2].fetch_max(began.elapsed().as_micros() as u64, Relaxed);
@@ -2970,6 +2971,103 @@ pub(crate) fn host_pressure_reclaimed() -> [u64; 2] {
     ]
 }
 
+
+/// Since the start: host copies made again out of sparse texture blocks
+/// ([`repack`]) and their bytes.
+#[cfg(windows)]
+pub(crate) static REPACKED: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Moves the copies of sparse texture blocks into fuller ones, so that the
+/// sparse ones empty and go back (`VICTORY_POOL_REPACK`, on; after zeex64's
+/// repacking in ReTerryDavis/ReVIctory). Slot eviction leaves holes wherever
+/// a copy is still read, and a block is charged whole to the card and the
+/// PC's commit until it is empty: in Julio's drive of 2026-11-29 the holes
+/// in texture blocks grew from 1.0 to 2.9 GB over half an hour, and the card
+/// went past its budget.
+///
+/// From 80 % of the budget with four blocks' worth of holes in blocks under
+/// half full, at most every two seconds and 128 MB a look: a copy of a
+/// placed texture the title fills (its memory still mapped, the host never
+/// wrote it, not made small) is taken out as a copy with other levels is
+/// ([`want_level`], [`grow_small`]): the next pass makes it again, cut from
+/// the fullest block with room (`crate::pool`), and its slots show the old
+/// one until the new one's upload has run. The old one's piece goes back
+/// once the last slot and list let it go.
+#[cfg(windows)]
+fn repack(memory: Option<[u64; 4]>) {
+    use std::sync::atomic::Ordering::Relaxed;
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if std::env::var_os("VICTORY_POOL_REPACK").is_some_and(|v| v == "0") {
+        return;
+    }
+    let Some([budget, used, ..]) = memory else {
+        return;
+    };
+    let block = crate::pool::TEXTURE_BLOCK;
+    if budget == 0 || u128::from(used) * 100 < u128::from(budget) * 80 {
+        return;
+    }
+    let now = crate::host::now_ms();
+    let last = LAST.load(Relaxed);
+    if now < last + 2000 || LAST.compare_exchange(last, now, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    if crate::pool::sparse_holes() < 4 * block {
+        return;
+    }
+    let owners: std::collections::HashSet<usize> = crate::pool::sparse_owners(128 << 20).into_iter().collect();
+    if owners.is_empty() {
+        return;
+    }
+    let mut moved = Vec::new();
+    {
+        let Some(all) = textures_now() else {
+            return;
+        };
+        for &at in all.iter() {
+            // SAFETY: in the table, under its lock.
+            let r = unsafe { &*(at as *const Resource) };
+            if !r.host.placed.load(Relaxed) || !fills(&r.desc) || r.host.small.load(Relaxed) != 0 || crate::texture::host_wrote(at) {
+                continue;
+            }
+            let Ok(mut made) = r.host.made.try_lock() else {
+                continue;
+            };
+            let Some((host, _)) = made.as_ref() else {
+                continue;
+            };
+            if !owners.contains(&(windows::core::Interface::as_raw(&host.texture) as usize))
+                || !crate::texture::committed(r.data().cast_const(), 1)
+            {
+                continue;
+            }
+            let bytes = host.bytes;
+            crate::texture::unstage(at as This);
+            r.host.grown.store(true, Relaxed);
+            if let Some(old) = made.take() {
+                REPLACED.lock().unwrap_or_else(|e| e.into_inner()).push((crate::host::moment(), old));
+            }
+            drop(made);
+            moved.push((at, bytes));
+        }
+        // Its slots are due at the next pass, which makes it again.
+        for &(at, _) in &moved {
+            // SAFETY: still in the table, under its lock.
+            remade_due(unsafe { &*(at as *const Resource) });
+        }
+    }
+    if !moved.is_empty() {
+        let bytes: u64 = moved.iter().map(|m| m.1).sum();
+        REPACKED[0].fetch_add(moved.len() as u64, Relaxed);
+        REPACKED[1].fetch_add(bytes, Relaxed);
+        tracing::info!(
+            copies = moved.len(),
+            mb = bytes >> 20,
+            holes_mb = crate::pool::sparse_holes() >> 20,
+            "repacking: copies of sparse texture blocks made again in fuller ones (VICTORY_POOL_REPACK=0: never)"
+        );
+    }
+}
 
 /// Counts of [`slot_evict`] since the start: host copies let go though slots
 /// showed them, their bytes, and the slots put back to waiting.

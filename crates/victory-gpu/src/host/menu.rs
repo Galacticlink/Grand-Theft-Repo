@@ -78,6 +78,7 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_PANEL_OPACITY", label: "STATS PANEL BACKGROUND", values: &[("", "SOLID"), ("75", "75%"), ("50", "50%"), ("25", "25%"), ("0", "NONE (TEXT ONLY)")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
     Item { page: 2, var: "VICTORY_AMBIENT", label: "LIGHT ESTIMATE", values: &[("0.8", "0.8"), ("1", "1.0 BRIGHTER"), ("0.5", "0.5 DARKER"), ("", "OFF")], live: true },
+    Item { page: 2, var: "VICTORY_GLASS_SSR", label: "GLASS REFLECTIONS (WINDOWS)", values: &[("", "OFF"), ("1", "ON (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: &[("0.5", "HALF (MIRRORS, GLASS)"), ("1", "FULL (BRIGHTER)"), ("0.25", "QUARTER (DARKER)"), ("", "OFF (SKY)")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("0.75", "0.75 THINNER"), ("0.5", "0.5 THINNEST"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR_LOCAL", label: "NO MILKY FOG IN DARK PLACES", values: &[("", "OFF"), ("1", "ON (CAN POP)")], live: true },

@@ -205,6 +205,9 @@ pub(crate) struct Piece {
 struct Block<B> {
     memory: B,
     free: Ranges,
+    /// The textures cut from it, by the start of their piece (texture blocks
+    /// only; [`sparse_owners`]).
+    owners: BTreeMap<u64, usize>,
     /// The end of the highest piece ever taken: above it the memory is as
     /// it was made (zeros).
     used_to: u64,
@@ -333,11 +336,14 @@ impl<B: Clone> Pool<B> {
                 self.blocks.len() - 1
             }
         };
-        self.blocks[i] = Some(Block { memory, free: Ranges::new(BLOCK), used_to: 0, made, since: crate::host::now_ms() });
+        self.blocks[i] = Some(Block { memory, free: Ranges::new(BLOCK), owners: BTreeMap::new(), used_to: 0, made, since: crate::host::now_ms() });
         i
     }
 
     fn give(&mut self, piece: Piece, now: u64) {
+        if let Some(Some(block)) = self.blocks.get_mut(piece.block) {
+            block.owners.remove(&piece.start);
+        }
         self.resting.push_back((now + REST, piece));
     }
 
@@ -674,6 +680,33 @@ pub(crate) fn sparse_holes() -> u64 {
         .sum()
 }
 
+/// The textures (raw host texture pointers) in the texture blocks less than
+/// half full, the block with the fewest bytes in use first, until `most`
+/// bytes of them: what repacking (`crate::resource::repack`) makes again in
+/// fuller blocks, so that these empty.
+pub(crate) fn sparse_owners(most: u64) -> Vec<usize> {
+    let pool = lock(&TEXTURES);
+    let mut sparse: Vec<(u64, usize)> = pool
+        .blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| b.as_ref().map(|b| (BLOCK - b.free.free(), i)))
+        .filter(|&(live, _)| live > 0 && live < BLOCK / 2)
+        .collect();
+    sparse.sort_unstable();
+    let (mut out, mut sum) = (Vec::new(), 0u64);
+    for (live, i) in sparse {
+        if sum > 0 && sum + live > most {
+            break;
+        }
+        sum += live;
+        if let Some(Some(b)) = pool.blocks.get(i) {
+            out.extend(b.owners.values().copied());
+        }
+    }
+    out
+}
+
 /// The size of a texture block.
 pub(crate) const TEXTURE_BLOCK: u64 = BLOCK;
 
@@ -775,6 +808,9 @@ pub(crate) unsafe fn texture(
         (Ok(()), Some(made)) => {
             HELD.fetch_add(piece.len, Ordering::Relaxed);
             give_back_with(&made, piece);
+            if let Some(Some(block)) = lock(&TEXTURES).blocks.get_mut(piece.block) {
+                block.owners.insert(piece.start, made.as_raw() as usize);
+            }
             made_now(&made);
             #[cfg(feature = "diagnostics")]
             {
