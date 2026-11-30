@@ -2256,6 +2256,23 @@ fn publish(pages: &[usize]) {
         }
         return;
     }
+    // Looks and atomic bits only: under the lock shared (as `guard`'s looks;
+    // `VICTORY_GUARD_LOOK_ALONE=1`: alone). Who changes the notes holds it
+    // alone, and a fault opening a block without it is seen by `unsettled`,
+    // as below. On Julio's PC (profile of 11/30, with the looks shared) this
+    // lock taken alone was 5% of the submitting thread, waiting.
+    if !look_alone() {
+        let g = guards_shared();
+        for &page in pages {
+            if (g.clean.contains(page) || g.held.contains(page)) && !unsettled(page, page + 1) {
+                PUBLISHED.set(page);
+                if BESIDE.any(page, page + 1) || unsettled(page, page + 1) {
+                    PUBLISHED.clear(page);
+                }
+            }
+        }
+        return;
+    }
     let g = guards();
     for &page in pages {
         if (g.clean.contains(page) || g.held.contains(page)) && !unsettled(page, page + 1) {
