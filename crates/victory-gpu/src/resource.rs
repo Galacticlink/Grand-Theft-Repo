@@ -3041,7 +3041,17 @@ fn slot_evict(memory: Option<[u64; 4]>) {
     let Some([budget, used, ..]) = memory else {
         return;
     };
-    let used = used.saturating_sub(crate::pool::texture_room());
+    // The card's use as the system counts it, holes in texture blocks and
+    // all: a block is charged whole to the card and to the PC's commit until
+    // it is empty, and with the holes taken off as room eviction stopped
+    // while 1.8 GB of holes kept their blocks (Julio's city, 2026-11-29). The
+    // copies in the emptiest blocks go first, so blocks empty and go.
+    // `VICTORY_EVICT_HOLES=0`: the holes count as room, as before.
+    let used = if std::env::var_os("VICTORY_EVICT_HOLES").is_some_and(|v| v == "0") {
+        used.saturating_sub(crate::pool::texture_room())
+    } else {
+        used
+    };
     let line = room_line(budget);
     if used <= line {
         return;
