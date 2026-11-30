@@ -213,6 +213,8 @@ if (-not $settings.Contains('VICTORY_SAMPLED_MARKS')) { $settings.VICTORY_SAMPLE
 # The title's write faults open their blocks without the guards' lock: on Julio's PC (bench run 60, 2026-11-30) the
 # submitting thread's preparing went from 43.3-44.8 ms a frame to 40.8, the mean 16-17.4 fps to 18.1, no errors.
 if (-not $settings.Contains('VICTORY_FAULT_UNLOCKED')) { $settings.VICTORY_FAULT_UNLOCKED = '1' }
+# The mod menu (F2; Leila's): player, vehicles, world, teleport, info. VICTORY_LEILA_MENU=0 in settings: off.
+if (-not $settings.Contains('VICTORY_LEILA_MENU')) { $settings.VICTORY_LEILA_MENU = '1' }
 foreach ($k in $More.Keys) { $settings[$k] = $More[$k] }
 # Julio's overnight bench runs: switches to try, one KEY=value a line, from bench_switches.txt beside the game folder.
 if ($env:JULIO_BENCH) {

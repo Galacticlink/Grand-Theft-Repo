@@ -4866,6 +4866,7 @@ mod card_steps;
 pub(crate) mod indirects;
 mod font;
 mod lazy;
+pub(crate) mod leila;
 mod menu;
 mod panel;
 pub(crate) mod place;
@@ -11028,6 +11029,8 @@ struct Presenter {
     panel: panel::Panel,
     /// The F1 settings menu.
     menu: menu::Menu,
+    /// The mod menu (F2; Leila's).
+    leila: leila::Leila,
     /// The swap chain lets a frame be shown at once ([`tearing`]): its flags, kept for
     /// ResizeBuffers, which may not change them.
     tearing: bool,
@@ -12049,6 +12052,7 @@ impl Host {
             present_seen::read(&self.device, list, &back);
             p.panel.draw(self, copy, &back, (width, height), format);
             p.menu.draw(self, copy, &back, (width, height), format);
+            p.leila.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -12133,6 +12137,7 @@ impl Host {
             showing.next("the frame meter");
             p.panel.frame(p.meter.line_due());
             p.menu.frame();
+            p.leila.frame();
             p.meter.frame(p.hwnd);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -12228,6 +12233,7 @@ impl Host {
                 single: None,
                 panel: panel::Panel::new(),
                 menu: menu::Menu::new(),
+                leila: leila::Leila::new(),
                 tearing,
                 presents_tearing: tearing,
                 present_refused: false,

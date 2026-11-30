@@ -58,6 +58,12 @@ mod host;
 /// The F1 settings menu is shown (`host/menu.rs`): the title gets no keyboard meanwhile
 /// (read by the input module).
 pub static SETTINGS_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The mod menu is shown (`host/leila.rs`, F2): the title gets no keyboard meanwhile.
+pub static LEILA_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether one of the menus drawn over the game is shown (the title gets no keyboard then).
+pub fn menu_open() -> bool {
+    SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed) || LEILA_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+}
 #[cfg(windows)]
 mod indirect;
 #[cfg(windows)]
@@ -127,6 +133,9 @@ mod texback;
 
 #[cfg(windows)]
 pub use host::on_failure;
+/// The mod menu: what the engine lends it.
+#[cfg(windows)]
+pub use host::leila::{Actions as LeilaActions, Ask as LeilaAsk, Status as LeilaStatus, provide as provide_leila_actions};
 /// Frees every spare upload buffer no list holds, for a refused commit of
 /// memory; the bytes freed.
 #[cfg(windows)]
