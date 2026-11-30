@@ -6770,6 +6770,9 @@ impl Host {
                 }
                 None => crate::watch::ask_once(&batch.ranges),
             }
+            // The view memory its lists refresh, guarded in one go (`crate::watch::guard_ahead`,
+            // `VICTORY_GUARD_BATCH=1`): the refreshes then find it published.
+            crate::watch::guard_ahead(&guarded_refreshes(runs));
             split.part(0);
             stage.next("submit: title bytes under flights' writes");
             // Behind flights: the title wrote memory that a flight's shaders
@@ -9068,6 +9071,25 @@ fn heap_sync_first() -> bool {
 /// round of the heaps' records was begun first, and those that began
 /// another after a wait for flights.
 static HEAP_SYNC_FIRST: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// The ranges `(start, end)` the steps of `runs` refresh of copies of view memory, which they guard
+/// ([`crate::shadow::Shadow::guarded_copy`]): what [`crate::watch::guard_ahead`] guards in one go.
+fn guarded_refreshes(runs: &[&HostList]) -> Vec<(usize, usize)> {
+    if !crate::watch::guard_batch_on() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for list in runs {
+        for step in &list.deferred().copies {
+            if let Step::Refresh(shadow, at, len) = step
+                && shadow.guarded_copy()
+            {
+                out.push((*at, *at + *len));
+            }
+        }
+    }
+    out
+}
 
 /// Since the last frame line, with `VICTORY_ASK_FIRST` (`crate::watch::first`):
 /// submissions whose asking was begun beside their first steps; those that

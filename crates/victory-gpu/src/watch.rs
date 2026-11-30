@@ -2993,16 +2993,37 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             return Some(Vec::new());
         }
     }
+    if port_guard() {
+        return guard_unlocked_port(first, last);
+    }
+    let g = guards_timed();
+    let (g, written) = guard_locked(g, first, last);
+    drop(g);
+    Some(written)
+}
+
+/// [`guard`] (renderer port #6 on): as it was before [`guard_locked`] was split out.
+fn guard_unlocked_port(first: usize, last: usize) -> Option<Vec<usize>> {
     let unsure: Vec<usize> = {
         let g = guards_timed();
         if g.clean.all(first, last) && !BESIDE.any(first, last) && !unsettled(first, last) {
-            // Nothing written, mapped or new since the range was last taken.
             #[cfg(feature = "diagnostics")]
             tally(3, 1);
             return Some(Vec::new());
         }
         g.absent.range(first..last).filter(|block| !g.held.contains(*block)).collect()
     };
+    let came = holes_came(first, unsure);
+    let rest = rest();
+    if !VIEWS.all(first, last) {
+        (first..last).for_each(|block| VIEWS.set(block));
+    }
+    Some(guard_shared(first, last, &came, rest))
+}
+
+/// The holes of `unsure` (blocks noted absent) asked of Windows, with the lock not held: whether
+/// each is a view now.
+fn holes_came(first: usize, unsure: Vec<usize>) -> Vec<(usize, bool)> {
     let mut came: Vec<(usize, bool)> = Vec::new();
     let mut uncommitted_until = first;
     for block in unsure {
@@ -3018,14 +3039,27 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
             came.push((block, is_view(block * BLOCK, (block + 1) * BLOCK)));
         }
     }
-    let rest = rest();
-    if port_guard() {
-        // (Renderer port #6: known for a view from now on.)
-        if !VIEWS.all(first, last) {
-            (first..last).for_each(|block| VIEWS.set(block));
-        }
-        return Some(guard_shared(first, last, &came, rest));
+    came
+}
+
+/// [`guard`] of the blocks `[first, last)`, known to be view memory, with the guards' lock `g`
+/// held alone on entry; the lock (taken anew) is handed back with the blocks written. Its callers
+/// hold the range ([`Asking`]). (After readmet3xt-lab/foxhound dd8c48abb, for [`guard_ahead`].)
+fn guard_locked(
+    g: std::sync::RwLockWriteGuard<'static, Guards>,
+    first: usize,
+    last: usize,
+) -> (std::sync::RwLockWriteGuard<'static, Guards>, Vec<usize>) {
+    if g.clean.all(first, last) && !BESIDE.any(first, last) && !unsettled(first, last) {
+        // Nothing written, mapped or new since the range was last taken.
+        #[cfg(feature = "diagnostics")]
+        tally(3, 1);
+        return (g, Vec::new());
     }
+    let unsure: Vec<usize> = g.absent.range(first..last).filter(|block| !g.held.contains(*block)).collect();
+    drop(g);
+    let came = holes_came(first, unsure);
+    let rest = rest();
     let mut g = guards_timed();
     #[cfg(feature = "diagnostics")]
     tally(4, 1);
@@ -3089,10 +3123,143 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     if let Some((from, to)) = run {
         protect(&g, from, to);
     }
-    drop(g);
     #[cfg(feature = "diagnostics")]
     crate::faultbook::note(crate::faultbook::What::Asked, first, last, written.len() as u64);
-    Some(written)
+    (g, written)
+}
+
+/// Whether a submission guards the view memory its lists refresh in one go on its thread, after its
+/// one asking ([`guard_ahead`]; `VICTORY_GUARD_BATCH=1`; off unless set, as before).
+pub(crate) fn guard_batch_on() -> bool {
+    guard_batch()
+}
+
+fn guard_batch() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_GUARD_BATCH").is_some_and(|v| v == "1"))
+}
+
+/// For the ranges `(start, end)` a submission refreshes of copies of view memory: what [`writes`]
+/// would guard range by range ([`guard`]) is guarded here, all of it on this thread, its written
+/// pages noted in the journal and its clean blocks published ([`publish`]), as each [`writes`] of
+/// it would do. The refreshes then find those ranges published ([`published`]) and read the journal
+/// without a lock; a block written after this (a fault, our own write, a remap) is not published,
+/// and its range is guarded by its own [`writes`] as before.
+///
+/// After readmet3xt-lab/foxhound dd8c48abb (Grein; trustno1-coder/VIctory-NVIDIA a6567e07): there
+/// it took the refreshes' guards from 156 to 60 a frame (20 -> 7 ms, all threads), publishing 5 ->
+/// 1 ms, and the guards' lock waits on the submitting thread from 6.2 % to 2.6 % of its time.
+pub(crate) fn guard_ahead(ranges: &[(usize, usize)]) {
+    static ASK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !guard_batch()
+        || !light()
+        || port_guard()
+        || *ASK.get_or_init(|| std::env::var_os("VICTORY_GUARD_ASK").is_some_and(|v| v == "1"))
+    {
+        return;
+    }
+    let mut pieces: Vec<(usize, usize)> = ranges
+        .iter()
+        .filter(|r| r.0 < r.1 && !published(r.0, r.1))
+        .map(|&(start, end)| (start / PAGE, end.div_ceil(PAGE)))
+        .collect();
+    {
+        // What the kernel answered stands in the journal.
+        let j = journal();
+        pieces.retain(|&(first, last)| !j.ahead.iter().any(|&(a, b)| a <= first && last <= b));
+    }
+    if pieces.len() < 2 {
+        return;
+    }
+    // As [`writes`]: a lazy view is none to Windows yet.
+    if soft().is_none() {
+        for &(first, last) in &pieces {
+            materialize(first * PAGE, (last - first) * PAGE);
+        }
+    }
+    install();
+    {
+        // View memory by the guards' own notes, as [`guard`] knows it; the rest is left to `writes`.
+        let g = guards_timed_shared();
+        pieces.retain(|&(first, _)| PROTECTED.any(first, first + 1) || g.protected.contains(first) || g.absent.contains(first));
+    }
+    if pieces.len() < 2 {
+        return;
+    }
+    let blocks = merged_ranges(pieces);
+    let _held = Askings::hold(blocks.clone());
+    let mut written = Vec::new();
+    let mut g = guards_timed();
+    for &(first, last) in &blocks {
+        let (back, w) = guard_locked(g, first, last);
+        g = back;
+        written.extend(w);
+    }
+    drop(g);
+    if !written.is_empty() {
+        let mut j = journal_mut();
+        let now = next_asking();
+        for &page in &written {
+            j.note(page, WHOLE, now);
+        }
+        drop(j);
+        publish(&written);
+    }
+}
+
+/// Page ranges held in [`ASKING`] together until dropped: all of them or none, so that two
+/// threads that each hold several never wait for each other in a circle.
+struct Askings(Vec<(usize, usize)>);
+
+impl Askings {
+    /// `ranges`: page ranges in order, none touching another ([`merged_ranges`]).
+    fn hold(ranges: Vec<(usize, usize)>) -> Askings {
+        let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
+        if held.iter().any(|&(a, b)| overlaps_any(&ranges, a, b)) {
+            held = waited(0, || {
+                let mut held = held;
+                while held.iter().any(|&(a, b)| overlaps_any(&ranges, a, b)) {
+                    held = ASKING.1.wait(held).unwrap_or_else(|e| e.into_inner());
+                }
+                held
+            });
+        }
+        held.extend_from_slice(&ranges);
+        Askings(ranges)
+    }
+}
+
+impl Drop for Askings {
+    fn drop(&mut self) {
+        let mut held = ASKING.0.lock().unwrap_or_else(|e| e.into_inner());
+        for range in &self.0 {
+            if let Some(i) = held.iter().position(|r| r == range) {
+                held.swap_remove(i);
+            }
+        }
+        drop(held);
+        ASKING.1.notify_all();
+    }
+}
+
+/// Whether `[a, b)` overlaps one of `ranges` (in order, none touching another).
+fn overlaps_any(ranges: &[(usize, usize)], a: usize, b: usize) -> bool {
+    let i = ranges.partition_point(|&(_, end)| end <= a);
+    ranges.get(i).is_some_and(|&(start, _)| start < b)
+}
+
+/// `ranges` in order, those that overlap or touch made one, empty ones left out.
+fn merged_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.retain(|r| r.0 < r.1);
+    ranges.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (a, b) in ranges {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
 }
 
 /// The rest of [`guard`] with renderer port #6: the lock shared, and a
