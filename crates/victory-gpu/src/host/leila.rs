@@ -654,7 +654,7 @@ impl Leila {
         match flag {
             Flag::NeverWanted => self.never_wanted,
             Flag::ClockPaused => self.clock_paused,
-            Flag::Fps => super::menu::fps_line_on().load(Ordering::Relaxed),
+            Flag::Fps => super::panel::fps_line().load(Ordering::Relaxed),
         }
     }
 
@@ -791,7 +791,7 @@ impl Leila {
                             Self::ask(Ask::ClockPaused(self.clock_paused));
                         }
                         Flag::Fps => {
-                            let on = super::menu::fps_line_on();
+                            let on = super::panel::fps_line();
                             on.store(!on.load(Ordering::Relaxed), Ordering::Relaxed);
                         }
                     },
