@@ -91,6 +91,10 @@ pub(crate) enum Role {
     /// Adds the lamps' light to what the air scatters (the last program
     /// that writes that volume before it is summed up along the view).
     Air,
+    /// Filters the light of what is see-through (`CS_SpatialFilterAlpha`:
+    /// glass, smoke, particles, haze): bounded by the light around
+    /// (`VICTORY_AMBIENT_ALPHA`, after zeex64's ReVIctory).
+    Alpha,
     /// Gives the reflection rays that found nothing the sky's light
     /// (`CS_RayMiss`, not `CS_RayMiss_Volumetrics` nor the screen probes').
     Miss,
@@ -105,6 +109,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Radiance)
     } else if has(b"CS_AccumulateLocalLightInscatteringVolume") {
         Some(Role::Air)
+    } else if has(b"CS_SpatialFilterAlpha") {
+        Some(Role::Alpha)
     } else if is_miss(container) {
         Some(Role::Miss)
     } else {
@@ -128,6 +134,9 @@ pub(crate) const DEPTH: (u8, u32) = (0, 464);
 pub(crate) const RADIANCE: (u8, u32) = (1, 16);
 /// Where the light the air scatters is.
 pub(crate) const AIR: (u8, u32) = (1, 32);
+/// Where `CS_SpatialFilterAlpha` writes the filtered alpha light froxels
+/// (32x16x64, R11G11B10_FLOAT).
+pub(crate) const ALPHA: (u8, u32) = (1, 24);
 /// Where the miss program writes the reflected light (R11G11B10, half the
 /// picture's size) and where it reads the depth it is given (a 32-bit depth
 /// of the picture's size).
@@ -274,6 +283,23 @@ fn hue() -> f32 {
 /// light and the surface seen there (`VICTORY_AMBIENT_AIR_LOCAL=1`; live).
 fn air_local() -> bool {
     live!(bool, || std::env::var_os("VICTORY_AMBIENT_AIR_LOCAL").is_some_and(|v| v == "1"))
+}
+
+/// The most the light of see-through things (glass, smoke, particles)
+/// may be, as a multiple of the light around (`VICTORY_AMBIENT_ALPHA`;
+/// unset or `on`: 2; `0` or `off`: what the title has). Without rays each
+/// froxel the title's rays would have missed takes the sky's light: glass
+/// and smoke glow sky-blue or white indoors and at night.
+pub(crate) fn alpha() -> f32 {
+    live!(f32, || alpha_parse(std::env::var("VICTORY_AMBIENT_ALPHA").ok().as_deref()))
+}
+
+fn alpha_parse(v: Option<&str>) -> f32 {
+    match v.map(str::trim) {
+        None | Some("") | Some("on") => 2.0,
+        Some("off") => 0.0,
+        Some(v) => v.parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0),
+    }
 }
 
 fn air() -> f32 {
@@ -438,6 +464,43 @@ void clear_air(uint3 at : SV_DispatchThreadID) {
     if (any(isnan(c)) || any(isinf(c))) { scattered[at] = 0; return; }
     float has = dot(c, LUMA);
     if (has > cap) scattered[at] = c * (cap / has);
+}
+#endif
+
+#ifdef ALPHA
+RWTexture3D<float3> alpha_light : register(u0);
+// The alpha light froxels after `CS_SpatialFilterAlpha`: no brighter than
+// `air` (here the alpha bound) times the light around, the room's slow mean
+// near the eye and the surface seen in that direction further away; heavily
+// cut froxels take the hue of what is around rather than the sky's.
+[RootSignature(RS)]
+[numthreads(8, 4, 2)]
+void bound_alpha(uint3 at : SV_DispatchThreadID) {
+    uint w, h, d;
+    alpha_light.GetDimensions(w, h, d);
+    if (at.x >= w || at.y >= h || at.z >= d) return;
+    float3 c = alpha_light[at];
+    if (any(isnan(c)) || any(isinf(c))) { alpha_light[at] = 0; return; }
+    float has = dot(c, LUMA);
+    if (has <= 0.0) return;
+    float2 g = (float2(at.xy) + 0.5) / float2(w, h) * float2(PX, PY) - 0.5;
+    int2 g0 = int2(floor(g));
+    float2 f = g - float2(g0);
+    float3 seen_there = 0;
+    for (int k = 0; k < 4; k++) {
+        int2 pt = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
+        float bw = ((k & 1) ? f.x : 1.0 - f.x) * ((k >> 1) ? f.y : 1.0 - f.y);
+        uint at0 = uint(pt.y * PX + pt.x) * 3;
+        seen_there += bw * float3(points[at0].w, points[at0 + 1].w, points[at0 + 2].w);
+    }
+    float far = float(at.z) / float(d);
+    float3 est = max(lerp(cells[CELLS].rgb, seen_there, far), 0.0);
+    float est_luma = dot(est, LUMA);
+    float cap = air * est_luma;
+    if (has <= cap) return;
+    float3 bounded = c * (cap / has);
+    float3 hued = est_luma > 1e-6 ? est * (cap / est_luma) : bounded;
+    alpha_light[at] = lerp(bounded, hued, saturate(1.0 - cap / has));
 }
 #endif
 
@@ -645,6 +708,7 @@ struct Pass {
     gather: ID3D12PipelineState,
     raise: ID3D12PipelineState,
     air: ID3D12PipelineState,
+    alpha: ID3D12PipelineState,
     reflect: ID3D12PipelineState,
     cells: ID3D12Resource,
     points: ID3D12Resource,
@@ -677,6 +741,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     let gather = pipeline("GATHER", s!("gather"))?;
     let raise = pipeline("RAISE", s!("raise"))?;
     let air = pipeline("AIR", s!("clear_air"))?;
+    let alpha = pipeline("ALPHA", s!("bound_alpha"))?;
     let reflect = pipeline("REFLECT", s!("reflect_light"))?;
     let made = |bytes| buffer(bytes).ok_or_else(windows::core::Error::empty);
     Ok(Pass {
@@ -687,6 +752,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         gather,
         raise,
         air,
+        alpha,
         reflect,
         cells: made(CELL_BYTES)?,
         points: made(POINT_BYTES)?,
@@ -848,6 +914,8 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         // The bound under ray tracing: a negative constant.
         (Role::Miss, _, _) if rt => (1.0, -rt_bound()),
         (Role::Radiance, _, _) if rt => (0.0, 0.0),
+        // Rays find what is there: nothing to bound.
+        (Role::Alpha, _, _) if rt => return false,
         (Role::Resolve, _, _) if rt && rt_floor() > 0.0 => (rt_floor(), 0.0),
         (Role::Resolve, _, _) if rt => return false,
         (Role::Miss, _, Some(s)) => (s.share, s.sky),
@@ -865,6 +933,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
         return false;
     }
     if role == Role::Air && (constant > 0.0 || air() == 0.0) {
+        return false;
+    }
+    if role == Role::Alpha && (constant > 0.0 || alpha() == 0.0) {
         return false;
     }
     static SAID: Mutex<u32> = Mutex::new(0);
@@ -891,7 +962,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     // What the title's program left counts up to this many times the
     // estimate; under ray tracing the estimate is only a floor.
     words[9] = if rt && role == Role::Resolve { 1.0e6f32 } else { 4.0f32 }.to_bits();
-    words[10] = air().to_bits();
+    words[10] = if role == Role::Alpha { alpha() } else { air() }.to_bits();
     words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
     words[12] = hue().to_bits();
     words[13] = if air_local() { 1.0f32 } else { 0.0 }.to_bits();
@@ -919,6 +990,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 KEPT.store(true, Ordering::Relaxed);
             }
             Role::Air => run(&pass.air, views.size[0].div_ceil(8), views.size[1].div_ceil(8), views.slices.div_ceil(2)),
+            Role::Alpha => run(&pass.alpha, views.size[0].div_ceil(8), views.size[1].div_ceil(4), views.slices.div_ceil(2)),
             Role::Resolve => {
                 if constant == 0.0 {
                     run(&pass.place, 8, 9, 1);
@@ -968,6 +1040,11 @@ mod tests {
         assert_eq!(role(b"..CS_ScreenProbes_TemporalResolve_a911b49c_Wrapped.."), Some(Role::Resolve));
         assert_eq!(role(b"..CS_CacheScreenSpaceRadiance_eed2fc35.."), Some(Role::Radiance));
         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
+        assert_eq!(role(b"..CS_SpatialFilterAlpha_0b922bb7.."), Some(Role::Alpha));
+        assert_eq!(alpha_parse(None), 2.0);
+        assert_eq!(alpha_parse(Some("off")), 0.0);
+        assert_eq!(alpha_parse(Some("0")), 0.0);
+        assert_eq!(alpha_parse(Some("3")), 3.0);
         assert_eq!(role(b"CS_TemporalResolve"), None);
         assert_eq!(role(b"..CS_RayMiss_de6b91a6_Wrapped.."), Some(Role::Miss));
         assert_eq!(role(b"..CS_RayMiss_Volumetrics_3c5d8c00_Wrapped.."), None);
