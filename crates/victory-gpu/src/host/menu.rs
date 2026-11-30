@@ -2110,7 +2110,7 @@ mod tests {
             ("VICTORY_RELAY", &|s| s.relay = 1, "1 (default)"),
             ("VICTORY_RELAY", &|s| s.relay = 0, "Off (default)"),
             // By the card's memory: 16 GB, 8 GB, 24 GB.
-            ("VICTORY_CARD_BUFFERS_MIN_KB", &same, "4096 KB (default)"),
+            ("VICTORY_CARD_BUFFERS_MIN_KB", &same, "1024 KB (default)"),
             ("VICTORY_CARD_BUFFERS_MIN_KB", &|s| s.card_min_kb = kb(8), "16384 KB (default)"),
             ("VICTORY_CARD_BUFFERS_MIN_KB", &|s| s.card_min_kb = kb(24), "1024 KB (default)"),
             ("VICTORY_CARD_BUFFERS_MIN_KB", &|s| s.card_min_kb = 0, "Any size (default)"),
