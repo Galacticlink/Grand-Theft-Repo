@@ -4212,7 +4212,8 @@ impl Shadow {
         if let Some(slot) = copied.pages.get_mut(idx) {
             *slot = 0;
         }
-        for r in copied.ranged.iter_mut().chain(copied.memo.iter_mut()) {
+        let state = &mut *copied;
+        for r in state.ranged.iter_mut().chain(state.memo.iter_mut()) {
             if r.0 < va.saturating_add(PAGE) && r.1 > va {
                 *r = (0, 0, 0);
             }
