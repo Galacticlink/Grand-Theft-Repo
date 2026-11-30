@@ -119,6 +119,18 @@ fn kind(debug: bool, diagnostics: bool) -> &'static str {
     }
 }
 
+/// What the bar shows after the window's own text (Julio, 11/30): [`text`]
+/// without the build's name and kind ("VIctory-ALFRED 5b8533f release"), so
+/// the figures follow GTRepo directly.
+fn bar(name: &str, kind: &str, figures: &Figures, sample: &Sample) -> String {
+    let full = text(name, kind, figures, sample);
+    let head = format!(" | {name} {kind}");
+    if let Some(rest) = full.strip_prefix(&head) {
+        return rest.to_owned();
+    }
+    full
+}
+
 /// The caption's text after the window's own, with the switch on: the
 /// build's `name` ([`build_name`]) first; the time preparing and waiting
 /// last, the first a narrow window cuts (only the card after them).
@@ -347,7 +359,7 @@ pub(super) fn finish(posted: Posted, sample: impl FnOnce() -> Sample) -> Vec<u16
     let Posted { mut text, figures } = posted;
     if let Some(figures) = figures {
         let kind = kind(cfg!(debug_assertions), cfg!(feature = "diagnostics"));
-        text.extend(self::text(build_name(), kind, &figures, &sample()).encode_utf16());
+        text.extend(bar(build_name(), kind, &figures, &sample()).encode_utf16());
         text.push(0);
     }
     text
@@ -1042,10 +1054,10 @@ mod tests {
         assert_eq!((made, calls), (1, 1), "one sample for a caption with the switch on, and not this line's text");
         let kind = kind(cfg!(debug_assertions), cfg!(feature = "diagnostics"));
         let on = String::from_utf16_lossy(&on);
-        assert_eq!(on, format!("Window{}\0", text(build_name(), kind, &figures(), &sample())));
-        // On, the bar after the window's own text begins with the build's
-        // name: by default this line's own and the commit's short hash.
-        assert!(on.starts_with(&format!("Window | {} {kind} | 7 fps", build_name())), "{on}");
+        assert_eq!(on, format!("Window{}\0", bar(build_name(), kind, &figures(), &sample())));
+        // On, the bar after the window's own text goes straight to the figures
+        // (Julio's build: no build name or kind).
+        assert!(on.starts_with("Window | 7 fps"), "{on}");
         if std::env::var("VICTORY_BUILD_NAME").is_ok_and(|name| !name.trim().is_empty()) {
             return;
         }

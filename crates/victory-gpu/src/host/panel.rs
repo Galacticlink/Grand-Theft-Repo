@@ -1020,6 +1020,27 @@ impl NoticeBuffers {
     }
 }
 
+/// The notice's banner: its name, height and colours (the F1 menu's).
+const NOTICE_TITLE: &str = "GTREPO";
+const NOTICE_HEAD: u32 = 22;
+const NOTICE_BANNER: [[u8; 3]; 2] = [[96, 24, 168], [24, 120, 210]];
+const NOTICE_GOLD: [u8; 3] = [255, 196, 40];
+
+/// A notice line's colour by what it says: green for what runs, orange for
+/// what does not, gold for the first start's warm-up, white otherwise.
+fn notice_colour(line: &str) -> [u8; 3] {
+    let has = |w: &str| line.split(|c: char| !c.is_ascii_alphanumeric()).any(|x| x == w);
+    if has("WARM") || has("WARMING") || has("FIRST") || has("SHADERS") {
+        NOTICE_GOLD
+    } else if has("NOT") || has("OFF") || has("MISSING") || has("NO") || has("FAILED") || has("UNAVAILABLE") {
+        ORANGE
+    } else if has("ON") || has("READY") || has("RUNS") || has("RUNNING") {
+        GREEN
+    } else {
+        WHITE
+    }
+}
+
 /// What this card does for frame generation, said at the top of the picture
 /// for the first [`NOTICE_FOR`] of a run (`crate::streamline::notice`); in
 /// every build, nothing without a notice.
@@ -1042,7 +1063,9 @@ impl Notice {
             .map(|l| l.to_ascii_uppercase())
             .collect();
         let columns = lines.iter().map(|l| l.len() as u32).max().unwrap_or(0).min(NOTICE_COLUMNS);
-        let logical = (columns * 6 + 6, lines.len() as u32 * 9 + 6);
+        // Julio's look (11/30): a GTRepo banner over the lines, as the F1 menu's.
+        let width = (columns * 6 + 16).max(NOTICE_TITLE.len() as u32 * 12 + 24);
+        let logical = (width, NOTICE_HEAD + 3 + lines.len() as u32 * 10 + 5);
         Notice { done: lines.is_empty(), lines, logical, since: None, buffers: None, written: false }
     }
 
@@ -1072,11 +1095,26 @@ impl Notice {
         }
         let Some(buffers) = &mut self.buffers else { return };
         if !std::mem::replace(&mut self.written, true) {
-            let mut canvas = Canvas::new(self.logical.0, self.logical.1, BG);
-            canvas.border(0, 0, self.logical.0, self.logical.1, BORDER);
-            for (i, line) in self.lines.iter().enumerate() {
-                canvas.text(3, 3 + i as u32 * 9, 1, WHITE, &trunc(line, NOTICE_COLUMNS as usize));
+            let (w, h) = self.logical;
+            let mut canvas = Canvas::new(w, h, BG);
+            // The banner: purple to blue left to right, the name large with a shadow.
+            for x in 0..w {
+                let t = x as f32 / (w - 1).max(1) as f32;
+                let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t) as u8;
+                let colour = [0, 1, 2].map(|c| mix(NOTICE_BANNER[0][c], NOTICE_BANNER[1][c]));
+                canvas.rect(x, 0, 1, NOTICE_HEAD, colour);
             }
+            let title_w = NOTICE_TITLE.len() as u32 * 12;
+            canvas.text((w - title_w) / 2 + 1, 5, 2, [0, 0, 0], NOTICE_TITLE);
+            canvas.text((w - title_w) / 2, 4, 2, WHITE, NOTICE_TITLE);
+            canvas.rect(0, NOTICE_HEAD, w, 1, NOTICE_GOLD);
+            for (i, line) in self.lines.iter().enumerate() {
+                let y = NOTICE_HEAD + 4 + i as u32 * 10;
+                let colour = notice_colour(line);
+                canvas.rect(3, y, 2, 7, colour);
+                canvas.text(9, y, 1, colour, &trunc(line, NOTICE_COLUMNS as usize));
+            }
+            canvas.border(0, 0, w, h, NOTICE_BANNER[1]);
             buffers.write(&canvas);
         }
         let at = (width.saturating_sub(buffers.size.0) / 2, 24 * notice_scale);
@@ -1136,6 +1174,14 @@ mod tests {
             video_memory_lines(Some((0, 1 << 30)), None, None),
             ["LOCAL 0.0 | BUDGET 1.0 GiB", "DED CAP N/A | SHARED N/A GiB"],
         );
+    }
+
+    #[test]
+    fn notice_lines_are_coloured_by_what_they_say() {
+        assert_eq!(notice_colour("DLSS FRAME GENERATION ON"), GREEN);
+        assert_eq!(notice_colour("FRAME GENERATION NOT AVAILABLE"), ORANGE);
+        assert_eq!(notice_colour("WARMING SHADERS"), NOTICE_GOLD);
+        assert_eq!(notice_colour("PRESS F1"), WHITE);
     }
 
     #[test]

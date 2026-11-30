@@ -12581,16 +12581,9 @@ impl Meter {
             None => own,
         };
         let figures = caption::Figures { fps, ms, preparing: cpu, waits: gpu, draws };
-        // Julio (11/30): the bar says GTRepo and nothing more; the overlay has the figures.
-        // `VICTORY_CAPTION_STATS=1` brings back the build's line and figures, `=meter` the
-        // base's fps line.
-        let stats = std::env::var("VICTORY_CAPTION_STATS").ok();
-        let text = caption::posted(stats.as_deref() == Some("1"), caption, figures, || {
-            if stats.as_deref() == Some("meter") {
-                meter_text(fps, ms, draws, crate::streamline::shown_per_frame())
-            } else {
-                String::new()
-            }
+        // Julio (11/30): GTRepo, then the figures; the build's name is left out (`caption::bar`).
+        let text = caption::posted(caption::on(), caption, figures, || {
+            meter_text(fps, ms, draws, crate::streamline::shown_per_frame())
         });
         static PENDING: caption::Mailbox<(usize, caption::Posted)> = caption::Mailbox::new();
         static SETTER: std::sync::Once = std::sync::Once::new();
