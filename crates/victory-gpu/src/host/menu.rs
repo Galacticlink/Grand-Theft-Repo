@@ -223,6 +223,7 @@ const LIGHT: &str = "Lighting and water";
 const OVERLAY: &str = "Overlay";
 const INPUT: &str = "Input";
 const ADVANCED: &str = "Advanced";
+const JULIO: &str = "Julio's build";
 const SUBMISSION: &str = "Advanced: command submission";
 
 /// The row that turns the title's own ray-traced bounce light on: its resolve,
@@ -299,6 +300,19 @@ const ITEMS: &[Item] = &[
         &["The FPS counter in the top-left corner."]).live(),
     Item::new(OVERLAY, "VICTORY_PANEL", "Performance overlay (F3)", &[("0", "Off"), ("1", "On")],
         &["Frame time, CPU and GPU timings and draw calls, for troubleshooting."]).live(),
+    // Julio's own: what his build adds, and the memory switches he benches (2026-11-30).
+    Item::new(JULIO, "VICTORY_LEILA_MENU", "Mod menu (F2)", &[("1", "On"), ("0", "Off")],
+        &["Player, vehicles, world, teleport and info: every action is the game's own, on its own thread."]),
+    Item::new(JULIO, "VICTORY_WATER_ALL_WRITE", "Water: no dark blocks", &[("", "On"), ("0", "Off")],
+        &["Every lane of the water's light programs stores its column, so tiles are not left dark."]),
+    Item::new(JULIO, "VICTORY_WATER_LOCAL_PLAIN", "Water near lamps lit plainly", &[("", "On"), ("0", "Off")],
+        &["Water tiles near lamps get the plain water light (the lamps' light program never ends on 32-lane cards)."]),
+    Item::new(JULIO, "VICTORY_FAULT_UNLOCKED", "Game writes without waiting (faster)", &[("1", "On"), ("", "Off")],
+        &["The game's writes to watched memory open it without waiting for the trackers' lock."]),
+    Item::new(JULIO, "VICTORY_ALLOCATOR_TRIM", "Refresh command memory (less RAM)", UNSET_ON,
+        &["Command-list memory is let go and made again now and then, so it does not keep growing."]),
+    Item::new(JULIO, "VICTORY_SLOT_EVICT", "Free old textures when the card is full", UNSET_ON,
+        &["Textures not used for a while are let go when the card's memory runs out."]),
     Item::new(INPUT, "VICTORY_MOUSE_CAPTURE", "Lock cursor to window", UNSET_ON,
         &["Confines the mouse cursor to the game window."]),
     Item::new(INPUT, "VICTORY_IME_ENGLISH", "Force English keyboard layout", UNSET_ON,
@@ -2173,7 +2187,7 @@ mod tests {
     fn rows_are_in_groups_and_the_cursor_never_rests_on_a_heading() {
         // Each group's rows together, under one heading.
         let headings: Vec<&str> = rows(false).iter().filter_map(|r| if let Row::Heading(g) = r { Some(*g) } else { None }).collect();
-        assert_eq!(headings, [GRAPHICS, FRAME_RATE, LIGHT, OVERLAY, INPUT, ADVANCED, SUBMISSION]);
+        assert_eq!(headings, [GRAPHICS, FRAME_RATE, LIGHT, OVERLAY, JULIO, INPUT, ADVANCED, SUBMISSION]);
         let total = ITEMS.len() + ACTIONS.len();
         for step in [1, -1] {
             let mut menu = play_defaults();
