@@ -227,7 +227,7 @@ impl Canvas {
 }
 
 /// Private committed bytes of the current process.
-fn process_private_bytes() -> u64 {
+pub(super) fn process_private_bytes() -> u64 {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
@@ -242,7 +242,7 @@ fn process_private_bytes() -> u64 {
 }
 
 /// CPU brand name from CPUID (`0x80000002..=0x80000004`), trimmed.
-fn cpu_name() -> &'static str {
+pub(super) fn cpu_name() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
     NAME.get_or_init(|| {
         #[cfg(target_arch = "x86_64")]
@@ -273,7 +273,7 @@ fn cpu_name() -> &'static str {
 }
 
 /// Name and dedicated capacity of the adapter used for this sample.
-fn gpu_info(host: &Host) -> (String, Option<u64>) {
+pub(super) fn gpu_info(host: &Host) -> (String, Option<u64>) {
     let Some(adapter) = host.adapter.as_ref() else {
         return ("GPU".to_owned(), None);
     };
@@ -287,7 +287,7 @@ fn gpu_info(host: &Host) -> (String, Option<u64>) {
 }
 
 /// System RAM: `(used_phys, total_phys, used_commit, total_commit)` in bytes.
-fn system_memory() -> (u64, u64, u64, u64) {
+pub(super) fn system_memory() -> (u64, u64, u64, u64) {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain sized query.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
@@ -305,10 +305,10 @@ fn system_memory() -> (u64, u64, u64, u64) {
 
 /// Per-logical-CPU utilization tracker via `NtQuerySystemInformation(8)`.
 #[derive(Default)]
-struct CpuMeter {
+pub(super) struct CpuMeter {
     prev: Vec<(i64, i64)>,
-    total_pct: f32,
-    cores_pct: Vec<f32>,
+    pub(super) total_pct: f32,
+    pub(super) cores_pct: Vec<f32>,
 }
 
 #[repr(C)]
@@ -324,7 +324,7 @@ struct SysProcPerfInfo {
 }
 
 impl CpuMeter {
-    fn sample(&mut self) {
+    pub(super) fn sample(&mut self) {
         use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
         type NtQuery = unsafe extern "system" fn(u32, *mut u8, u32, *mut u32) -> i32;
         static FN: OnceLock<Option<NtQuery>> = OnceLock::new();

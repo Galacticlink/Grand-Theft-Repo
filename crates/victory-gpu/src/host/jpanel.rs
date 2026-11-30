@@ -29,8 +29,12 @@ const EVERY: Duration = Duration::from_millis(500);
 const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
-const COLUMNS: u32 = 40;
-const LINES: u32 = 13;
+const COLUMNS: u32 = 46;
+/// Lines at most: the text, the cores' bars and the frame-time graph's rows.
+const LINES: u32 = 18;
+/// The frame-time graph's rows (the last lines), and the frames it shows.
+const GRAPH_ROWS: u8 = 3;
+const HISTORY: usize = 120;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -55,6 +59,24 @@ pub(super) fn fps_line() -> &'static AtomicBool {
     ON.get_or_init(|| AtomicBool::new(std::env::var_os("VICTORY_FPS_LINE").is_some_and(|v| v == "1")))
 }
 
+/// Whether the frame-time graph is shown under the numbers (`VICTORY_PANEL_GRAPH=0`: not; the
+/// F1 menu changes it at once).
+pub(super) fn graph_on() -> &'static AtomicBool {
+    static ON: OnceLock<AtomicBool> = OnceLock::new();
+    ON.get_or_init(|| AtomicBool::new(std::env::var_os("VICTORY_PANEL_GRAPH").is_none_or(|v| v != "0")))
+}
+
+/// A line of bars: `marker` (1 to [`GRAPH_ROWS`]: a row of the frame-time graph, 4: the cores'
+/// one-row bars), then a height in dots (`b'0'` + n) for each dot column of the box.
+fn bars_line(marker: u8, heights: &[u8]) -> String {
+    let mut line = String::with_capacity(heights.len() + 1);
+    line.push(marker as char);
+    for &h in heights {
+        line.push((b'0' + h.min(60)) as char);
+    }
+    line
+}
+
 /// Whether anything of it is drawn.
 fn any() -> bool {
     shown().load(Ordering::Relaxed) || fps_line().load(Ordering::Relaxed)
@@ -72,6 +94,11 @@ fn pressed() -> bool {
     // SAFETY: plain queries; room for the answer.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
     process == std::process::id()
+}
+
+/// The box's height in dots for `lines` lines.
+fn used_height(lines: usize) -> u32 {
+    (lines as u32).min(LINES) * CELL.1 + 2 * RIM
 }
 
 /// The box's size in pixels, a dot being `scale` of them each way.
@@ -167,6 +194,16 @@ fn lit(lines: &[String], x: u32, y: u32) -> bool {
     if x / CELL.0 >= COLUMNS {
         return false;
     }
+    // A line of bars: lit up to its column's height from the bottom of its rows.
+    if let Some(line) = lines.get((y / CELL.1) as usize)
+        && let Some(&marker) = line.as_bytes().first()
+        && (1..=4).contains(&marker)
+    {
+        let (row, rows) = if marker == 4 { (0, 1) } else { (u32::from(marker) - 1, u32::from(GRAPH_ROWS)) };
+        let from_top = row * CELL.1 + y % CELL.1;
+        let height = u32::from(line.as_bytes().get(1 + x as usize).map_or(0, |&b| b.saturating_sub(b'0')));
+        return rows * CELL.1 - 1 - from_top < height;
+    }
     // The generated frames' line is underlined (the row under the letters).
     if y % CELL.1 == GLYPH.1 {
         let line = lines.get((y / CELL.1) as usize);
@@ -207,11 +244,13 @@ fn painted(lines: &[String], scale: u32, format: DXGI_FORMAT, pitch: usize, opac
     let bytes = bg.len();
     let mut cache: std::collections::HashMap<super::jmenu::Rgb, Vec<u8>> = std::collections::HashMap::new();
     let mut out = vec![0; pitch * height as usize];
+    // The box ends under its last line (the rest is not copied: [`Panel::draw`]).
+    let used = used_height(lines.len()).min(h);
     for y in 0..h {
         let top = pitch * (y * scale) as usize;
         let line = y.saturating_sub(RIM) / CELL.1;
         for x in 0..w {
-            let rim = y == 0 || y + 1 == h || x == 0 || x + 1 == w;
+            let rim = y == 0 || y + 1 == used || x == 0 || x + 1 == w;
             let colour = if rim || lit(lines, x, y) {
                 let t = x as f32 / w as f32 * 0.8 + line as f32 * 0.07 + if rim { y as f32 / h as f32 } else { 0.0 };
                 let c = rainbow(t);
@@ -272,55 +311,8 @@ impl Counters {
     }
 }
 
-/// The process's memory in bytes: in physical memory, and committed
-/// (private bytes).
-fn process_memory() -> (u64, u64) {
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    let mut c = PROCESS_MEMORY_COUNTERS {
-        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: our own process and a sized structure.
-    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
-    (c.WorkingSetSize as u64, c.PagefileUsage as u64)
-}
 
-/// The whole PC's processor use since the last call, in per cent (all cores),
-/// from `GetSystemTimes`; 0 the first time.
-fn cpu_percent() -> f64 {
-    use std::sync::Mutex;
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::GetSystemTimes;
-    static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
-    let as_u64 = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
-    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-    // SAFETY: three out pointers of the right type.
-    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
-        return 0.0;
-    }
-    // Kernel time includes idle time.
-    let (idle, busy_all) = (as_u64(idle), as_u64(kernel) + as_u64(user));
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let out = match *last {
-        Some((was_idle, was_all)) if busy_all > was_all => {
-            let all = (busy_all - was_all) as f64;
-            let idle = idle.saturating_sub(was_idle) as f64;
-            (100.0 * (all - idle) / all).clamp(0.0, 100.0)
-        }
-        _ => 0.0,
-    };
-    *last = Some((idle, busy_all));
-    out
-}
 
-/// The share of the PC's physical memory in use, in per cent.
-fn ram_percent() -> u32 {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    // SAFETY: a sized structure.
-    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { m.dwMemoryLoad }
-}
 
 /// Whether a line is drawn underlined: the generated frames' when frame generation is on.
 fn underlined(line: &str) -> bool {
@@ -364,24 +356,15 @@ fn generated(fps: f64, per: u32) -> String {
 /// The text. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the
 /// longest frame's, `cost` what this takes of a frame, in microseconds.
 fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec<String> {
-    let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-    let (working, private) = process_memory();
-    let [budget, used, _, shared] = host.video_memory().unwrap_or_default();
+    let _ = host;
     let idle = (c[1] / 1e3).min(ms);
     let fps = 1e3 / ms.max(0.001);
     vec![
         format!("FPS {fps:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}"),
         // The PC's processors, the graphics card's share of the frame, the PC's memory.
-        format!(
-            "CPU {:.0}%  GPU {:.0}%  RAM {}%",
-            cpu_percent(),
-            (100.0 * (ms - idle) / ms.max(0.001)).clamp(0.0, 100.0),
-            ram_percent()
-        ),
         generated(fps, crate::streamline::shown_per_frame()),
         upscaled(),
         ray_tracing().to_owned(),
-        format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
         format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
         format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
         if cfg!(feature = "diagnostics") {
@@ -390,10 +373,86 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec
             format!("COPY BACK {:.1} MS", c[5] / 1e3)
         },
         format!("MB UP {:.0}  TEXTURES {:.0}  BACK {:.0}", c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
-        format!("RAM {:.1} GB  IN MEMORY {:.1}", gb(private), gb(working)),
-        format!("VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(used), gb(budget), gb(shared)),
         format!("THIS PANEL {:.0} US A FRAME", cost),
     ]
+}
+
+/// The lines Whiplash's overlay had (Julio, 11/30): the frame's times with the 1% low and the
+/// longest, the picture's size, the card and its memory (and what holds it), the processor and
+/// its cores, the game's memory and the PC's. In place of the first line of [`text`].
+fn more_lines(
+    c: &[f64; COUNTERS],
+    ms: f64,
+    worst: f64,
+    history: &std::collections::VecDeque<f32>,
+    (width, height): (u32, u32),
+    cpu: &super::panel::CpuMeter,
+    host: &Host,
+) -> Vec<String> {
+    let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+    let fps = 1e3 / ms.max(0.001);
+    let idle = (c[1] / 1e3).min(ms);
+    let gpu_ms = (ms - idle).max(0.0);
+    let low = {
+        let mut sorted: Vec<f32> = history.iter().copied().collect();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        sorted.get((sorted.len() * 99 / 100).min(sorted.len().saturating_sub(1))).map_or(fps, |&m| 1e3 / f64::from(m).max(0.001))
+    };
+    let [local, shared] = host.sample_video_memory();
+    let (gpu_name, dedicated) = super::panel::gpu_info(host);
+    let all_tex = crate::resource::HOST_TEXTURES[1].load(Ordering::Relaxed);
+    let filled_tex = crate::resource::KINDS[1].load(Ordering::Relaxed);
+    let rt = all_tex.saturating_sub(filled_tex);
+    let tex = filled_tex.max(crate::pool::memory()[0] << 20) + crate::tiles::given_total();
+    let [buf, bvh] = crate::shadow::vram_breakdown();
+    let other = local.map_or(0, |l| l.CurrentUsage.saturating_sub(rt + tex + buf + bvh));
+    let (sys_used, sys_total, sys_commit, _) = super::panel::system_memory();
+    let private = super::panel::process_private_bytes();
+    let cut = |text: String, most: usize| text.chars().take(most).collect::<String>();
+    let cores: Vec<u8> = {
+        let n = cpu.cores_pct.len().max(1);
+        let dots = (COLUMNS * CELL.0) as usize;
+        (0..dots)
+            .map(|x| {
+                let i = x * n / dots;
+                // A dot's gap between cores.
+                if (x * n) % dots < n { 0 } else { ((cpu.cores_pct.get(i).copied().unwrap_or(0.0) / 100.0) * (CELL.1 - 1) as f32).round() as u8 }
+            })
+            .collect()
+    };
+    vec![
+        format!("FPS {fps:.1}  FRAME {ms:.1}  1% {low:.0}  MAX {worst:.0}"),
+        format!("{width}X{height}  DRAWS {:.0}  DROP {:.0}", c[10], c[8]),
+        format!("GPU {gpu_ms:.1} MS  SUB {:.1}  WAITS {:.1}", c[0] / 1e3, c[3] / 1e3),
+        cut(format!("{} {:.0}%", gpu_name.to_ascii_uppercase(), (100.0 * gpu_ms / ms.max(0.001)).clamp(0.0, 100.0)), COLUMNS as usize),
+        format!(
+            "VRAM {:.1}/{:.1}  CAP {:.1}  SHARED {:.1}",
+            gb(local.map_or(0, |l| l.CurrentUsage)),
+            gb(local.map_or(0, |l| l.Budget)),
+            gb(dedicated.unwrap_or(0)),
+            gb(shared.map_or(0, |s| s.CurrentUsage))
+        ),
+        format!("RT {:.1} TX {:.1} BF {:.1} BV {:.1} O {:.1}", gb(rt), gb(tex), gb(buf), gb(bvh), gb(other)),
+        cut(format!("{} {:.0}%", super::panel::cpu_name().to_ascii_uppercase(), cpu.total_pct), COLUMNS as usize),
+        bars_line(4, &cores),
+        format!("RAM {:.1}/{:.1} GB  CMT {:.1}  GAME {:.1}", gb(sys_used), gb(sys_total), gb(sys_commit), gb(private)),
+    ]
+}
+
+/// The frame-time graph: the last [`HISTORY`] frames, newest on the right, as [`GRAPH_ROWS`]
+/// lines of bars scaled to the longest (at least 50 ms).
+fn graph_lines(history: &std::collections::VecDeque<f32>) -> Vec<String> {
+    let dots = (COLUMNS * CELL.0) as usize;
+    let tall = u32::from(GRAPH_ROWS) * CELL.1 - 1;
+    let top = history.iter().copied().fold(50.0f32, f32::max);
+    let n = history.len().max(1);
+    let heights: Vec<u8> = (0..dots)
+        .map(|x| {
+            let i = x * n / dots;
+            history.get(i).map_or(0, |&ms| ((ms / top) * tall as f32).round() as u8)
+        })
+        .collect();
+    (1..=GRAPH_ROWS).map(|row| bars_line(row, &heights)).collect()
 }
 
 /// The buffers of a box that size and format.
@@ -470,6 +529,10 @@ pub(super) struct Panel {
     changed: bool,
     buffers: Option<Buffers>,
     failed: bool,
+    /// The last frames' times (ms), the picture's size, the processors' meter.
+    history: std::collections::VecDeque<f32>,
+    size: (u32, u32),
+    cpu: super::panel::CpuMeter,
 }
 
 impl Panel {
@@ -486,6 +549,9 @@ impl Panel {
             changed: false,
             buffers: None,
             failed: false,
+            history: std::collections::VecDeque::with_capacity(HISTORY),
+            size: (0, 0),
+            cpu: super::panel::CpuMeter::default(),
         }
     }
 
@@ -506,7 +572,12 @@ impl Panel {
             self.frames = 0;
         }
         self.frames += 1;
-        self.worst = self.worst.max((now - self.last).as_secs_f64() * 1e3);
+        let this = (now - self.last).as_secs_f64() * 1e3;
+        if self.history.len() == HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(this as f32);
+        self.worst = self.worst.max(this);
         self.last = now;
         let elapsed = now - self.since;
         if elapsed < EVERY && !(line && elapsed * 2 >= EVERY) {
@@ -518,7 +589,14 @@ impl Panel {
         let c = counters.since(self.before, frames);
         self.before = counters;
         let cost = self.cost.as_secs_f64() * 1e6 / frames;
-        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        self.cpu.sample();
+        let mut lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        lines.splice(0..1, more_lines(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, &self.history, self.size, &self.cpu, host));
+        if graph_on().load(Ordering::Relaxed) {
+            lines.extend(graph_lines(&self.history));
+        }
+        lines.truncate(LINES as usize);
+        self.lines = lines;
         if !shown().load(Ordering::Relaxed) {
             // The frame-rate line alone, with frame generation's.
             let fps = 1e3 * frames / (elapsed.as_secs_f64() * 1e3).max(0.001);
@@ -546,6 +624,7 @@ impl Panel {
             return;
         }
         let whole = shown().load(Ordering::Relaxed);
+        self.size = (width, height);
         let began = Instant::now();
         // Not the title's: the frame recorder leaves it out.
         #[cfg(feature = "diagnostics")]
@@ -564,7 +643,7 @@ impl Panel {
         }
         let (w, h) = size(scale);
         let list = &list.list;
-        let bottom = if whole { h } else { ((CELL.1 + RIM + 1) * scale).min(h) }.min(height);
+        let bottom = if whole { (used_height(self.lines.len()) * scale).min(h) } else { ((CELL.1 + RIM + 1) * scale).min(h) }.min(height);
         if let Some(blend) = &buffers.blend {
             let fresh = std::mem::take(&mut buffers.fresh);
             let upload = &buffers.uploads[buffers.turn].0;
@@ -610,7 +689,7 @@ impl Panel {
                 front: 0,
                 right: w.min(width),
                 // The frame-rate line alone: its row and the rim above it.
-                bottom: if whole { h } else { ((CELL.1 + RIM + 1) * scale).min(h) }.min(height),
+                bottom,
                 back: 1,
             };
             // Julio: top right (his menu is top left).

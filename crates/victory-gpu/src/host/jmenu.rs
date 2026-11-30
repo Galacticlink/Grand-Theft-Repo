@@ -74,6 +74,7 @@ const ITEMS: &[Item] = &[
     Item { page: 1, var: "VICTORY_MENU_FPS", label: "FRAME RATE CAP", values: &[("1000", "NONE"), ("120", "120"), ("60", "60"), ("30", "30 (THE GAME)")], live: false },
     Item { page: 1, var: "VICTORY_FPS_LINE", label: "FPS AT THE TOP", values: &[("", "OFF"), ("1", "ON")], live: true },
     Item { page: 1, var: "VICTORY_PANEL", label: "STATS PANEL (F3)", values: &[("1", "ON"), ("0", "OFF")], live: true },
+    Item { page: 1, var: "VICTORY_PANEL_GRAPH", label: "STATS PANEL GRAPH", values: &[("", "ON"), ("0", "OFF")], live: true },
     Item { page: 1, var: "VICTORY_PANEL_SCALE", label: "STATS PANEL SIZE", values: &[("", "NORMAL"), ("small", "SMALL"), ("large", "LARGE"), ("double", "DOUBLE")], live: true },
     Item { page: 1, var: "VICTORY_PANEL_OPACITY", label: "STATS PANEL BACKGROUND", values: &[("", "SOLID"), ("75", "75%"), ("50", "50%"), ("25", "25%"), ("0", "NONE (TEXT ONLY)")], live: true },
     Item { page: 1, var: "VICTORY_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
@@ -529,6 +530,7 @@ impl Menu {
             // Off (0) or the frames shown for each one rendered, from the next present on.
             "VICTORY_MENU_FRAMEGEN" => crate::streamline::set_framegen(value.parse().unwrap_or(0)),
             "VICTORY_PANEL" => super::jpanel::shown().store(value == "1", Ordering::Relaxed),
+            "VICTORY_PANEL_GRAPH" => super::jpanel::graph_on().store(value != "0", Ordering::Relaxed),
             "VICTORY_PANEL_SCALE" => super::jpanel::set_size(value),
             "VICTORY_PANEL_OPACITY" => super::jpanel::set_opacity(value),
             "VICTORY_FPS_LINE" => super::jpanel::fps_line().store(value == "1", Ordering::Relaxed),
