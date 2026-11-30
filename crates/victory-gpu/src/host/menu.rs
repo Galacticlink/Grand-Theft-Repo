@@ -116,6 +116,8 @@ const ITEMS: &[Item] = &[
     Item { page: 4, var: "VICTORY_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
     Item { page: 4, var: "VICTORY_IME_ENGLISH", label: "ENGLISH KEYBOARD", values: UNSET_ON, live: false },
     Item { page: 5, var: "VICTORY_WC_NO_BACK", label: "SKIP BIG COPY-BACKS", values: ON_UNSET, live: false },
+    Item { page: 5, var: "VICTORY_FRONT_SIFT", label: "SKIP UNCHANGED COPIES EARLY", values: ON_UNSET, live: false },
+    Item { page: 5, var: "VICTORY_FLUSH_SIFT", label: "SKIP UNCHANGED COPIES IN STEPS", values: ON_UNSET, live: false },
     Item { page: 5, var: "VICTORY_SOFT_VIEWS", label: "SOFT VIEWS (NO CUT FREEZES)", values: &[("copies", "ON"), ("", "OFF")], live: false },
     Item { page: 5, var: "VICTORY_RELAY", label: "RELAY", values: STAGES, live: false },
     Item { page: 5, var: "VICTORY_CARD_STEPS", label: "CARD STEPS", values: STAGES, live: false },

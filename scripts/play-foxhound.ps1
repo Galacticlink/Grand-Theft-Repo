@@ -133,6 +133,10 @@ $settings.VICTORY_AMBIENT_AIR = '1.0'
 $settings.VICTORY_AMBIENT_AIR_LOCAL = ''
 # The game's window starts maximized (F1 or the window's own button can restore it).
 $settings.VICTORY_WINDOW_MAXIMIZED = '1'
+# Refreshes of copies known to copy nothing sifted out on all threads first (trustno1-coder's 4e42a1d8e, c2aaf907f):
+# Julio's runs of 11/29 spent 15-30 ms a frame on refreshes, nine in ten of them copying nothing.
+$settings.VICTORY_FRONT_SIFT = '1'
+$settings.VICTORY_FLUSH_SIFT = '1'
 
 # --- Julio: a memory profile for PCs with less RAM or video memory (F1 menu: ENGINE, MEMORY PROFILE) ---
 # AUTO picks LOW under 24 GB of RAM or 10 GB of video memory. LOW: title memory windows go into the card's memory the
