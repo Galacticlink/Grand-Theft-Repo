@@ -4230,6 +4230,9 @@ impl State {
         if ran && role == Role::Miss {
             crate::ambient::note_miss(MissNote::Ran(layer));
         }
+        if ran && role == Role::Alpha {
+            once!(size = ?(of.Width, of.Height), program = %p.name, "glass and smoke glow cap: bounding the see-through light (VICTORY_AMBIENT_ALPHA)");
+        }
         ran
     }
 
