@@ -3114,7 +3114,8 @@ pub extern "system" fn XMemGetWorkingSetStatistics(_which: u32, out: *mut Workin
         .max(title_used);
     // SAFETY: checked non-null; the title passes room for the structure.
     unsafe { out.write(stats) };
-    if has_working_set_tail(super::xgameruntime::runtime_build()) {
+    // (The runtime's build is not kept here: the shorter structure, as before.)
+    if false && has_working_set_tail(0) {
         // SAFETY: a title of such a build passes the longer structure.
         unsafe {
             out.add(1)
