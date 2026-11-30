@@ -3267,6 +3267,9 @@ pub(crate) static ALIASES: [std::sync::atomic::AtomicU64; 3] = [const { std::syn
 /// `[from, to)`'s blocks, and gets those of the other views' blocks it can
 /// have now; a view whose block's claim cannot be had is not covered.
 fn cover(g: &Guards, from: usize, to: usize, mut claims: Option<&mut Claims>) -> bool {
+    if claims.is_none() && alias_runs() {
+        return cover_in_runs(g, from, to);
+    }
     let mut all = true;
     for (page, others) in elsewhere(from * BLOCK, (to - from) * BLOCK) {
         let block = page / BLOCK;
@@ -3286,6 +3289,150 @@ fn cover(g: &Guards, from: usize, to: usize, mut claims: Option<&mut Claims>) ->
         }
     }
     all
+}
+
+/// Whether [`cover`] makes the other views read-only a run of neighbouring
+/// blocks a call, not a block a call (`VICTORY_ALIAS_RUNS=0`: block by
+/// block, as before). On Julio's PC (profile of 11/30, 04:00) the calls one
+/// block at a time were most of [`cover`], under the guards' lock.
+fn alias_runs() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_ALIAS_RUNS").is_some_and(|v| v == "1"))
+}
+
+/// [`cover`] with the lock held alone, the other views made read-only in
+/// runs: what [`protect_alias`] does for each, but the changes of
+/// protection of neighbouring blocks in one call (block by block where that
+/// one fails, or finds other memory's protection).
+fn cover_in_runs(g: &Guards, from: usize, to: usize) -> bool {
+    let mut all = true;
+    // (Block, whether covered so far, the other views' blocks to be made read-only.)
+    let mut pending: Vec<(usize, bool, Vec<usize>)> = Vec::new();
+    let mut need: Vec<usize> = Vec::new();
+    for (page, others) in elsewhere(from * BLOCK, (to - from) * BLOCK) {
+        let block = page / BLOCK;
+        if !g.protected.contains(block) {
+            continue; // not there, or not ours to guard
+        }
+        #[cfg(feature = "diagnostics")]
+        ALIASES[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        g.alias(block);
+        let mut covered = true;
+        let mut waits = Vec::new();
+        for other in others {
+            let other = other / BLOCK;
+            if need.binary_search(&other).is_ok() || waits.contains(&other) {
+                waits.push(other);
+                continue;
+            }
+            match alias_looked(g, other) {
+                Some(done) => covered &= done,
+                None => {
+                    waits.push(other);
+                    if let Err(at) = need.binary_search(&other) {
+                        need.insert(at, other);
+                    }
+                }
+            }
+        }
+        pending.push((block, covered, waits));
+    }
+    // The changes of protection, a run of neighbouring blocks a call.
+    let mut done: Vec<(usize, bool)> = Vec::with_capacity(need.len());
+    let mut i = 0;
+    while i < need.len() {
+        let mut j = i + 1;
+        while j < need.len() && need[j] == need[j - 1] + 1 {
+            j += 1;
+        }
+        alias_run(g, &need[i..j], &mut done);
+        i = j;
+    }
+    for (block, mut covered, waits) in pending {
+        for other in waits {
+            covered &= done.binary_search_by_key(&other, |d| d.0).is_ok_and(|k| done[k].1);
+        }
+        if !covered {
+            all = false;
+            g.clean.remove(block);
+        }
+    }
+    all
+}
+
+/// [`protect_alias`] up to the change of protection, with the lock held
+/// alone: whether `block` is read-only now (`Some`), or is to be made so
+/// (`None`; its [`PROTECTED`] bit is set, ahead of the protection).
+fn alias_looked(g: &Guards, block: usize) -> Option<bool> {
+    g.alias(block);
+    if OPENING.any(block, block + 1) {
+        return Some(false);
+    }
+    if g.protected.contains(block) {
+        return Some(true);
+    }
+    if g.left_alone(block) {
+        return Some(false);
+    }
+    if soft_block(block) {
+        PROTECTED.set(block);
+        g.protected.insert(block);
+        SOFT_GUARDS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return Some(true);
+    }
+    if g.rests(block, rest()) {
+        return Some(false);
+    }
+    PROTECTED.set(block);
+    None
+}
+
+/// Makes the neighbouring blocks `run` read-only (their [`PROTECTED`] bits
+/// set): in one call, or block by block where that fails or finds other
+/// memory's protection. Each block's outcome goes into `done`, in order.
+fn alias_run(g: &Guards, run: &[usize], done: &mut Vec<(usize, bool)>) {
+    use windows_sys::Win32::System::Memory::{PAGE_READONLY, PAGE_READWRITE, VirtualProtect};
+    if run.len() > 1 {
+        let mut old = 0;
+        // SAFETY: title view memory; only its protection changes.
+        let ok = unsafe { VirtualProtect((run[0] * BLOCK) as *const _, run.len() * BLOCK, PAGE_READONLY, &mut old) } != 0;
+        #[cfg(feature = "diagnostics")]
+        tally(5, run.len() as u64);
+        if ok && matches!(old, PAGE_READWRITE | PAGE_READONLY) {
+            for &block in run {
+                g.protected.insert(block);
+                done.push((block, true));
+            }
+            return;
+        }
+        if ok {
+            // The first block is not ours (the call says only the first
+            // page's protection): it gets that back, alone, and the rest,
+            // read-only now, are looked at block by block below (as a call
+            // for one block says only its first page's).
+            // SAFETY: as above.
+            unsafe { VirtualProtect((run[0] * BLOCK) as *const _, BLOCK, old, &mut old) };
+            PROTECTED.clear(run[0]);
+            done.push((run[0], false));
+            return alias_run(g, &run[1..], done);
+        }
+    }
+    for &block in run {
+        let mut old = 0;
+        // SAFETY: title view memory; only its protection changes.
+        let ok = unsafe { VirtualProtect((block * BLOCK) as *const _, BLOCK, PAGE_READONLY, &mut old) } != 0;
+        if ok && matches!(old, PAGE_READWRITE | PAGE_READONLY) {
+            g.protected.insert(block);
+            done.push((block, true));
+            continue;
+        }
+        if ok {
+            // SAFETY: as above.
+            unsafe { VirtualProtect((block * BLOCK) as *const _, BLOCK, old, &mut old) };
+        }
+        PROTECTED.clear(block);
+        done.push((block, false));
+    }
 }
 
 /// Makes `block` read-only: another view of a page a copy is about to take
