@@ -2517,6 +2517,12 @@ impl Blocks {
     fn len(&self) -> usize {
         self.0.count()
     }
+
+    /// Whether all of `[first, last)` are there (so of none): a word at a
+    /// time, not a block at a time. A frame looks at some 150,000 blocks.
+    fn all(&self, first: usize, last: usize) -> bool {
+        first >= last || self.0.all(first, last)
+    }
 }
 
 /// Of the 64 blocks from `at` on, those in `[from, to)`, a bit each.
@@ -2998,7 +3004,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     // range goes the way below, under the lock alone (which settles it).
     if !look_alone() {
         let g = guards_timed_shared();
-        if g.clean.range(first..last).count() == last - first && !BESIDE.any(first, last) && !unsettled(first, last) {
+        if g.clean.all(first, last) && !BESIDE.any(first, last) && !unsettled(first, last) {
             #[cfg(feature = "diagnostics")]
             tally(3, 1);
             return Some(Vec::new());
@@ -3006,7 +3012,7 @@ fn guard(start: usize, end: usize) -> Option<Vec<usize>> {
     }
     let unsure: Vec<usize> = {
         let g = guards_timed();
-        if g.clean.range(first..last).count() == last - first && !BESIDE.any(first, last) && !unsettled(first, last) {
+        if g.clean.all(first, last) && !BESIDE.any(first, last) && !unsettled(first, last) {
             // Nothing written, mapped or new since the range was last taken.
             #[cfg(feature = "diagnostics")]
             tally(3, 1);
