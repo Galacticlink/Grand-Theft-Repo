@@ -301,7 +301,7 @@ const ITEMS: &[Item] = &[
     Item::new(OVERLAY, "VICTORY_PANEL", "Performance overlay (F3)", &[("0", "Off"), ("1", "On")],
         &["Frame time, CPU and GPU timings and draw calls, for troubleshooting."]).live(),
     // Julio's own: what his build adds, and the memory switches he benches (2026-11-30).
-    Item::new(JULIO, "VICTORY_LEILA_MENU", "Mod menu (F2)", &[("1", "On"), ("0", "Off")],
+    Item::new(JULIO, "VICTORY_LEILA_MENU", "Mod menu (F2)", &[("1", "On"), ("", "Off")],
         &["Player, vehicles, world, teleport and info: every action is the game's own, on its own thread."]),
     Item::new(JULIO, "VICTORY_WATER_ALL_WRITE", "Water: no dark blocks", &[("", "On"), ("0", "Off")],
         &["Every lane of the water's light programs stores its column, so tiles are not left dark."]),

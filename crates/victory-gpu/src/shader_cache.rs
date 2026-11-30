@@ -30,6 +30,10 @@ static MISSES: AtomicU64 = AtomicU64::new(0);
 /// folded into the cache key (alongside `host_settings()` which hashes all
 /// `VICTORY_SHADER_SWITCHES`). Tested by `every_translator_switch_is_keyed`.
 const KEYED_SWITCHES: &[&str] = &[
+    "VICTORY_WATER_ALL_WRITE",
+    "VICTORY_WATER_LOCAL_PLAIN",
+    "VICTORY_WATER_TILE_APPEND",
+    "VICTORY_WATER_TILE_SLOTS",
     "VICTORY_WAVE_WIDE",
     "VICTORY_WAVE_DEEP_SKIPS",
     "VICTORY_WAVE_OWN_BITS",
