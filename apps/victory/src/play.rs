@@ -156,11 +156,12 @@ const KEPT: &[&str] = &[
 
 const FG_TYPES: [&str; 3] = ["auto", "dlss", "fsr"];
 
-const RESOLUTIONS: [&str; 1] = ["4k"];
-/// Resolutions an older menu file may hold that this launcher does not offer
-/// (executable output-size patching is omitted in this build): such a saved
-/// choice gives way to the option's (`4k`).
-const RETIRED_RESOLUTIONS: [&str; 3] = ["1080", "1440", "1080to1440"];
+/// Julio's build: 1440 (the title's output patched to 2560x1440) and 1080to1440 (rendered
+/// at 1920x1080, shown at 1440p) are back, as his foxhound build had them.
+const RESOLUTIONS: [&str; 3] = ["4k", "1440", "1080to1440"];
+/// Resolutions an older menu file may hold that this launcher does not offer: such a
+/// saved choice gives way to the option's (`4k`).
+const RETIRED_RESOLUTIONS: [&str; 1] = ["1080"];
 const DLSS_MODES: [&str; 5] = ["off", "dlaa", "quality", "balanced", "performance"];
 /// The Series S scene heights the F1 menu offers and the DLSS mode of each: the picture
 /// is 1920x1080, the scene that mode's share of it (720: the game's own size, and what
@@ -412,6 +413,13 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
 
     let mut s: BTreeMap<String, String> = SETTINGS.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
+    if !series_s {
+        match res {
+            "1440" => set("VICTORY_NATIVE_1440P", "1"),
+            "1080to1440" => set("VICTORY_RENDER_1080P", "1"),
+            _ => {}
+        }
+    }
     let (mut dlss_on, mut framegen_x) = (false, None);
     if dlss != "off"
         && let Some(dir) = streamline
@@ -1182,16 +1190,22 @@ mod tests {
         assert_eq!((get("VICTORY_AMBIENT"), get("VICTORY_NEW")), (Some("0"), Some("2")));
     }
 
-    /// Stock 4k output sets no binary-patch resolution switches, and retired saved
-    /// resolutions (1080, 1440, 1080to1440) fall back cleanly to 4k.
+    /// 4k sets no binary-patch resolution switch, 1440 and 1080to1440 set theirs, and a
+    /// retired saved resolution (1080) falls back cleanly to 4k.
     #[test]
     fn each_resolution_sets_its_switch() {
         const SWITCHES: [&str; 3] = ["VICTORY_OUTPUT_1080P", "VICTORY_NATIVE_1440P", "VICTORY_RENDER_1080P"];
         let on = |s: &BTreeMap<String, String>| SWITCHES.iter().filter(|k| s.get(**k).is_some_and(|v| v == "1")).copied().collect::<Vec<_>>();
-        assert_eq!(RESOLUTIONS, ["4k"]);
+        assert_eq!(RESOLUTIONS, ["4k", "1440", "1080to1440"]);
         let (s, _) = settings(&options(), &[], Some(Path::new("x")));
         assert!(on(&s).is_empty());
         assert_eq!(s.get("VICTORY_MENU_RES").map(String::as_str), Some("4k"));
+        for (res, switch) in [("1440", "VICTORY_NATIVE_1440P"), ("1080to1440", "VICTORY_RENDER_1080P")] {
+            let saved = parse_menu(&format!("VICTORY_MENU_RES={res}\n"));
+            let (s, _) = settings(&options(), &saved, Some(Path::new("x")));
+            assert_eq!(on(&s), [switch], "{res}");
+            assert_eq!(s.get("VICTORY_MENU_RES").map(String::as_str), Some(res));
+        }
         for retired in RETIRED_RESOLUTIONS {
             assert!(!RESOLUTIONS.contains(&retired));
             let saved = parse_menu(&format!("VICTORY_MENU_RES={retired}\n"));

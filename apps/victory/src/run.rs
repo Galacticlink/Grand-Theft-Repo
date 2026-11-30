@@ -185,7 +185,7 @@ pub fn run(
     let found = title_executable(exe)?;
     let exe = found.as_path();
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
-    let prepared = victory_loader::prepare(&original)?;
+    let mut prepared = victory_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
     match victory_game::identify(&hash) {
         Some(build) => println!("build          {} ({hash})", build.label),
@@ -196,28 +196,53 @@ pub fn run(
     let title_dir = exe.parent().unwrap_or(Path::new("."));
     ensure_outside_title(&cfg.cache_dir, title_dir, "cache_dir")?;
     ensure_outside_title(&cfg.data_dir, title_dir, "data_dir")?;
-    // Executable output-size and Series X upscaler-path binary patching are omitted in this build.
-    let had_output_patch_env = ["VICTORY_NATIVE_1440P", "VICTORY_RENDER_1080P", "VICTORY_OUTPUT_1080P"]
-        .iter()
-        .any(|var| std::env::var(var).as_deref() == Ok("1"));
-    if had_output_patch_env {
-        println!(
-            "display        executable output-size patching is omitted in this build; running the unpatched output"
-        );
-        // SAFETY: no title or GPU worker threads are running yet; unset so GPU/menu stay accurate.
+    // Julio's build: the 1440p output and the Series X upscaler path, as his foxhound build had
+    // them (`native_1440p`, from DexNom/VIctory, GPL-3.0-or-later). Every patched field is
+    // checked against the retail bytes first; another build is refused, not patched.
+    let render_1080p = std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
+    let native_1440p = render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
+    let images = if native_1440p && matches!(console, Console::SeriesX) {
+        let (w, h) = crate::native_1440p::prepare(&mut prepared, render_1080p && upscaler.is_none())?;
+        // SAFETY: nothing else runs yet; the title and the display mode list read these later.
         unsafe {
-            std::env::remove_var("VICTORY_NATIVE_1440P");
-            std::env::remove_var("VICTORY_RENDER_1080P");
-            std::env::remove_var("VICTORY_OUTPUT_1080P");
+            std::env::set_var("VICTORY_DISPLAY_MODE", format!("{}x{}", crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT));
+            std::env::set_var("VICTORY_NATIVE_1440P", "1");
         }
-    }
-    if upscaler.is_some() && !matches!(console, Console::SeriesS) {
-        println!(
-            "upscaling      Series X executable upscaler patching is omitted in this build; use --console series-s for native FidelityFX interposition"
-        );
-        victory_hle::streamline::upscaler_not_patched();
-    }
-    let images = cfg.cache_subdir("images")?;
+        match upscaler.map(|mode| (mode, crate::native_1440p::prepare_upscaler(&mut prepared, mode))) {
+            Some((mode, Ok(()))) => {
+                let [rw, rh] = mode.render_size([crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT]);
+                println!(
+                    "display        {}x{} SDR, scene {rw}x{rh} through the title's FidelityFX path ({})",
+                    crate::native_1440p::WIDTH,
+                    crate::native_1440p::HEIGHT,
+                    mode.name()
+                );
+                cfg.cache_subdir(&format!("images/native-1440p-upscaler-{}-sdr", mode.name()))?
+            }
+            other => {
+                if let Some((_, Err(e))) = other {
+                    println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                    victory_hle::streamline::upscaler_not_patched();
+                }
+                println!("display        {}x{} SDR, scene {w}x{h}", crate::native_1440p::WIDTH, crate::native_1440p::HEIGHT);
+                cfg.cache_subdir(if render_1080p { "images/1080p-to-1440p-sdr" } else { "images/native-1440p-sdr" })?
+            }
+        }
+    } else if let Some(mode) = upscaler.filter(|_| matches!(console, Console::SeriesX)) {
+        match crate::native_1440p::prepare_upscaler(&mut prepared, mode) {
+            Ok(()) => {
+                println!("display        the title's output, scene at {} of it through its FidelityFX path ({})", mode.scale(), mode.name());
+                cfg.cache_subdir(&format!("images/upscaler-{}", mode.name()))?
+            }
+            Err(e) => {
+                println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                victory_hle::streamline::upscaler_not_patched();
+                cfg.cache_subdir("images")?
+            }
+        }
+    } else {
+        cfg.cache_subdir("images")?
+    };
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     let image = victory_loader::load(&prepared, &images)?;
     // The program is mapped from the copy `load` wrote: the file's bytes

@@ -11,6 +11,8 @@ mod play;
 mod progress;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
+#[cfg(windows)]
+mod native_1440p;
 mod run;
 mod shader;
 mod translate;
