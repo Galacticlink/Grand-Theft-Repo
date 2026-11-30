@@ -32,16 +32,60 @@ pub(crate) mod named;
 struct CopiedState {
     pages: Vec<u64>,
     ranged: [(usize, usize, u64); 2],
+    /// More ranges taken whole, a slot each by the hash of their ends
+    /// ([`range_memo`], [`memo_slot`]); empty with `VICTORY_RANGE_MEMO=0`
+    /// or for a copy of one 4 KiB page.
+    memo: Vec<(usize, usize, u64)>,
 }
 
 impl CopiedState {
     fn new(pages: usize) -> Self {
-        Self { pages: vec![0; pages], ranged: Default::default() }
+        let slots = if range_memo() && pages > 1 { MEMO_SLOTS } else { 0 };
+        Self { pages: vec![0; pages], ranged: Default::default(), memo: vec![(0, 0, 0); slots] }
     }
 
     fn ranged(&self, from: usize, to: usize) -> u64 {
-        self.ranged.iter().filter(|r| r.0 <= from && to <= r.1).map(|r| r.2).max().unwrap_or(0)
+        let slots = self.ranged.iter().filter(|r| r.0 <= from && to <= r.1).map(|r| r.2).max().unwrap_or(0);
+        let memo = self.memo.get(memo_slot(from, to, self.memo.len())).filter(|r| r.0 <= from && to <= r.1).map_or(0, |r| r.2);
+        slots.max(memo)
     }
+
+    /// Notes `[from, to)` as taken whole as of `now`: the last range, the
+    /// longest, and the range's own slot of the memo.
+    fn note_ranged(&mut self, from: usize, to: usize, now: u64) {
+        self.ranged[0] = (from, to, now);
+        if to - from >= self.ranged[1].1 - self.ranged[1].0 {
+            self.ranged[1] = (from, to, now);
+        }
+        let slot = memo_slot(from, to, self.memo.len());
+        if let Some(m) = self.memo.get_mut(slot) {
+            *m = (from, to, now);
+        }
+    }
+}
+
+/// Whether a copy remembers more of the ranges it took whole than the last
+/// and the longest (Julio's build, after trustno1-coder/VIctory-NVIDIA #3818,
+/// stasadance, GPL-3.0-or-later): a range the next submission's draws ask for
+/// again is found as taken whole although other ranges of the copy were
+/// taken in between, so a part of a 64 KiB page of the title's big buffers
+/// is not read and compared again at every refresh unless it was written.
+/// The same proof as the two slots: a page written after the range was taken
+/// is copied again. `VICTORY_RANGE_MEMO=0`: the two slots alone, as before.
+fn range_memo() -> bool {
+    crate::toggled!("VICTORY_RANGE_MEMO")
+}
+
+/// Slots of a copy's memo ([`range_memo`]).
+const MEMO_SLOTS: usize = 64;
+
+/// The memo's slot of `[from, to)` among `slots` (a power of two, or 0).
+fn memo_slot(from: usize, to: usize, slots: usize) -> usize {
+    if slots == 0 {
+        return 0;
+    }
+    let h = (from as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (to as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    ((h ^ (h >> 29)) as usize) & (slots - 1)
 }
 
 /// A title buffer's host copy.
@@ -4168,7 +4212,7 @@ impl Shadow {
         if let Some(slot) = copied.pages.get_mut(idx) {
             *slot = 0;
         }
-        for r in &mut copied.ranged {
+        for r in copied.ranged.iter_mut().chain(copied.memo.iter_mut()) {
             if r.0 < va.saturating_add(PAGE) && r.1 > va {
                 *r = (0, 0, 0);
             }
@@ -5451,10 +5495,7 @@ impl Shadow {
         let bytes = self.take_all(runs);
         if crate::watch::light() && skipped_owned_pages == 0 && skipped_uncommitted_pages == 0 {
             // All of the range is in the copy as of this asking.
-            copied.ranged[0] = (from, to, now);
-            if to - from >= copied.ranged[1].1 - copied.ranged[1].0 {
-                copied.ranged[1] = (from, to, now);
-            }
+            copied.note_ranged(from, to, now);
         }
         bytes
     }
@@ -8580,5 +8621,28 @@ mod parallel_cut_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod memo_tests {
+    use super::*;
+
+    /// A range noted whole is found again after other ranges took the two
+    /// slots (unless one of them landed in its memo slot).
+    #[test]
+    fn the_memo_keeps_a_range_the_slots_forgot() {
+        let mut c = CopiedState::new(64);
+        assert_eq!(c.memo.len(), MEMO_SLOTS);
+        c.note_ranged(0x1000, 0x2000, 5);
+        let others: Vec<(usize, usize)> = (0..8).map(|i| (0x10_0000 + i * 0x1_0000, 0x10_0100 + i * 0x1_0000)).collect();
+        for (i, (a, b)) in others.iter().enumerate() {
+            c.note_ranged(*a, *b, 6 + i as u64);
+        }
+        let slot = memo_slot(0x1000, 0x2000, MEMO_SLOTS);
+        let clobbered = others.iter().any(|(a, b)| memo_slot(*a, *b, MEMO_SLOTS) == slot);
+        assert_eq!(c.ranged(0x1000, 0x2000), if clobbered { 0 } else { 5 });
+        assert_eq!(memo_slot(1, 2, 0), 0);
+        assert!(CopiedState::new(1).memo.is_empty());
     }
 }
