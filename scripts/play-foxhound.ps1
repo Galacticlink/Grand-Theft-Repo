@@ -139,6 +139,9 @@ $settings.VICTORY_AMBIENT_AIR_LOCAL = ''
 $settings.VICTORY_WINDOW_MAXIMIZED = '1'
 # Refreshes of copies known to copy nothing sifted out on all threads first (trustno1-coder's 4e42a1d8e, c2aaf907f):
 # Julio's runs of 11/29 spent 15-30 ms a frame on refreshes, nine in ten of them copying nothing.
+# Rays miss every node while the structure builder is off: unbuilt structures gave false hits, purple/magenta plants
+# and (likely) black ground (trustno1-coder 0721b910b, Julio's drive of 11/29 22:10).
+$settings.VICTORY_BVH_MISS = '1'
 $settings.VICTORY_FRONT_SIFT = '1'
 $settings.VICTORY_FLUSH_SIFT = '1'
 

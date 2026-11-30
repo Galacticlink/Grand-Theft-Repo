@@ -90,6 +90,7 @@ const ITEMS: &[Item] = &[
     Item { page: 2, var: "VICTORY_PARTICLE_DEPTH", label: "SPARKS AND DEBRIS HIT THE GROUND", values: &[("", "ON (DEFAULT)"), ("off", "OFF")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_AIR", label: "FOG CAP", values: &[("1.0", "1.0"), ("0.75", "0.75 THINNER"), ("0.5", "0.5 THINNEST"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: true },
     Item { page: 2, var: "VICTORY_AMBIENT_ALPHA", label: "GLASS AND SMOKE GLOW CAP", values: &[("", "2 (DEFAULT)"), ("1.5", "1.5 DIMMER"), ("3", "3 BRIGHTER"), ("off", "OFF")], live: true },
+    Item { page: 2, var: "VICTORY_BVH_MISS", label: "NO PURPLE PLANTS (RAYS MISS)", values: &[("1", "ON (DEFAULT)"), ("", "OFF")], live: false },
     Item { page: 2, var: "VICTORY_WATER_LIGHT", label: "WATER LIGHT", values: &[("", "OFF (NO DARK BLOCKS)"), ("1", "ON (TEAL WATER)"), ("a", "HALF A (TEST)"), ("b", "HALF B (TEST)")], live: false },
     Item { page: 2, var: "VICTORY_BVH_BUILDER", label: "RAY TRACING (ON: NEXT START)", values: UNSET_ON, live: true },
     Item { page: 3, var: "VICTORY_LEAVE_OUT", label: "HEAT HAZE AND DECALS", values: &[("02384a60fda6f2d0,731a39171b568298", "LEFT OUT"), ("", "RUN (SLOWER)")], live: false },
