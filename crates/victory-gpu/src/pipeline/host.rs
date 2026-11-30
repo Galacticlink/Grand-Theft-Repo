@@ -1505,7 +1505,6 @@ mod tests {
                 root_uavs,
                 root_indexed_views: Vec::new(),
             },
-            mesh_requires_link: false,
             threads: (hw == victory_shader::HwStage::Cs).then_some([1, 1, 1]),
             used: Vec::new(),
             tables: crate::draw::TablePlan::new(&[], &[]),
@@ -1518,9 +1517,8 @@ mod tests {
             hash: hash.to_owned(),
             container: hash.as_bytes().to_vec(),
             ambient: None,
+            mirror: None,
             translated,
-            masked: false,
-            masked_twin: std::sync::OnceLock::new(),
         })
     }
 
