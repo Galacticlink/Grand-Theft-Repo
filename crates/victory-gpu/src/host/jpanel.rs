@@ -403,7 +403,7 @@ fn more_lines(
     let all_tex = crate::resource::HOST_TEXTURES[1].load(Ordering::Relaxed);
     let filled_tex = crate::resource::KINDS[1].load(Ordering::Relaxed);
     let rt = all_tex.saturating_sub(filled_tex);
-    let tex = filled_tex.max(crate::pool::memory()[0] << 20) + crate::tiles::given_total();
+    let tex = filled_tex + crate::tiles::given_total();
     let [buf, bvh] = [crate::shadow::live_span_bytes(), 0u64];
     let other = local.map_or(0, |l| l.CurrentUsage.saturating_sub(rt + tex + buf + bvh));
     let (sys_used, sys_total, sys_commit, _) = super::jstats::system_memory();

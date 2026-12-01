@@ -735,7 +735,8 @@ pub(crate) fn texture_widest_free() -> u64 {
     widest(&lock(&TEXTURES)).max(widest(&lock(&SMALL)))
 }
 
-/// For the memory line and Julio's F3 panel: blocks of textures and of staging buffers, in MiB.
+/// For the memory line: blocks of textures and of staging buffers, in MiB.
+#[cfg(any(test, feature = "diagnostics"))]
 pub(crate) fn memory() -> [u64; 2] {
     let textures = (lock(&TEXTURES).blocks() + lock(&SMALL).blocks()) as u64 * BLOCK;
     let staging = lock(&STAGING).blocks.iter().flatten().map(|block| block.size).sum::<u64>();
