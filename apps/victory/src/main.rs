@@ -7,9 +7,9 @@ mod census;
 mod inspect;
 #[cfg(windows)]
 mod play;
-#[cfg(all(windows, feature = "diagnostics"))]
 #[cfg(windows)]
 mod progress;
+#[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
 mod shader;
