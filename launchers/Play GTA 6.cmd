@@ -47,7 +47,9 @@ rem NVIDIA's DLSS files, as the earlier build fetched them.
 if exist "D:\Games\VIctory-fox\nvidia-sdk\Streamline\bin\x64\sl.interposer.dll" set "VICTORY_STREAMLINE_DIR=D:\Games\VIctory-fox\nvidia-sdk\Streamline\bin\x64"
 
 rem Julio's extras, on top of the engine's play settings (the F1 menu's saved choices still go over them).
-set "MORE=--set VICTORY_LEILA_MENU=1 --set VICTORY_FAULT_UNLOCKED=1 --set VICTORY_WINDOW_MAXIMIZED=1"
+rem The water's own light (trustno1's build leaves it out on NVIDIA cards: dark water); Julio's build has the
+rem fixes for the dark blocks it brought there. F1, page 3, WATER LIGHT: off.
+set "MORE=--set VICTORY_LEILA_MENU=1 --set VICTORY_FAULT_UNLOCKED=1 --set VICTORY_WINDOW_MAXIMIZED=1 --set VICTORY_WATER_LIGHT=1"
 if exist "%G%\victory-icon.ico" set "MORE=%MORE% --set VICTORY_WINDOW_ICON=%G%\victory-icon.ico"
 
 if /i "%~1"=="bench" (
