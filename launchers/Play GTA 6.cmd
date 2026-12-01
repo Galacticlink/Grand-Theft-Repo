@@ -90,6 +90,7 @@ set "TEXE=%TREPO%\target\release\victory.exe"
 set "VICTORY_HOME=D:\Games\GTA6\tn-home"
 set "VICTORY_CACHE_DIR=D:\Games\GTA6\tn-cache"
 set "VICTORY_DATA_DIR=D:\Games\GTA6\tn-data"
+if exist "D:\Games\VIctory-fox\nvidia-sdk\Streamline\bin\x64\sl.interposer.dll" set "VICTORY_STREAMLINE_DIR=D:\Games\VIctory-fox\nvidia-sdk\Streamline\bin\x64"
 if not exist "D:\Games\GTA6\tn-home" mkdir "D:\Games\GTA6\tn-home"
 rem A copy of Julio's saves, made once, so this build never writes to his own.
 if not exist "D:\Games\GTA6\tn-data" robocopy "D:\Games\GTA6\belobug-data" "D:\Games\GTA6\tn-data" /E /NFL /NDL /NJH /NJS >nul
@@ -97,6 +98,6 @@ set "TMORE=--res 1080to1440 --dlss quality --framegen 2 --set VICTORY_DLSS_PRESE
 set "TMORE=%TMORE% --set VICTORY_KEYS=10:Enter,15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,65:Enter,70:Enter,75:Enter,80:Enter,85:Enter,90:Enter,95:Enter,100:Enter,105:Enter,110:Enter,115:Enter,120:Enter,125:Enter,130:Enter,135:Enter,140:Enter,145:Enter,150:Enter,155:Enter,160:Enter,165:Enter,170:Enter"
 echo %C3%BENCH RUN (trustno1's build): closed after 13 minutes. Please do not use the PC meanwhile.%C0%
 start "bench timer" /min cmd /c "timeout /t 780 /nobreak >nul & taskkill /f /im victory.exe >nul 2>&1"
-start "" /b /wait /abovenormal "%TEXE%" play "%GAME%\game_scarlett_master.exe" %TMORE% > "%LOG%" 2>&1
+start "" /b /wait /abovenormal "%TEXE%" play "%GAME%\game_scarlett_master.exe" %TMORE% < nul > "%LOG%" 2>&1
 echo %C4%Game exited with code %ERRORLEVEL%.%C0%
 timeout /t 5 >nul
