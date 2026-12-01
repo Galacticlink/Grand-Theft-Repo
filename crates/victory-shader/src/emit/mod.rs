@@ -689,6 +689,7 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
 mod mesh_link;
 pub use mesh_link::{link_mesh, link_pixel, mesh_link_enabled, mesh_requires_link};
 mod water_tile_append;
+mod water_light_writers;
 
 fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
     let c = Container::parse(container)?;
@@ -710,6 +711,16 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
         })?;
     if lower::host_max_wave() == 32 && c.digest == water_tile_append::CONTAINER_ID {
         water_tile_append::rewrite(&mut native)?;
+        // Julio's build: the tiles with local lights lit by the plain program
+        // (`VICTORY_WATER_LOCAL_PLAIN=0`: their own list, as built).
+        if water_tile_append::local_plain() {
+            let _ = water_tile_append::local_to_plain(&mut native);
+        }
+    }
+    // Julio's build: every lane of the water's two tiled light programs stores the tile's
+    // column on a host of 32-lane waves (`VICTORY_WATER_ALL_WRITE=0`: as built).
+    if lower::host_max_wave() == 32 && water_light_writers::on() {
+        water_light_writers::rewrite(&c.digest, &mut native);
     }
     let p = crate::spill::build(&native)?;
     // Structurisation first: tracing per-lane descriptors needs it (its

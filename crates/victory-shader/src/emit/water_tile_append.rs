@@ -11,6 +11,31 @@ pub(super) const CONTAINER_ID: [u8; 16] = [
 const PROGRAM_ID: u64 = 0x377a_8d97_4fb8_631f;
 const PROGRAM_BYTES: usize = 2112;
 
+/// Whether the tiles with local lights go to the plain list (`VICTORY_WATER_LOCAL_PLAIN=0`:
+/// to their own list, as built). Julio's build, from readmet3xt-lab/foxhound 85b56b990
+/// (GPL-3.0-or-later).
+///
+/// `_Tiled_LocalLights` (`6f225b641c5b0708`), which lights those tiles, does not end on a host
+/// of 32-lane waves: its lanes loop until the translation's round limit stops the program,
+/// so the tiles keep no light at all (the dark block beside a lit boat) and the one dispatch
+/// costs 8.5 ms of the card. In the plain list `_Tiled` lights them as any other water tile.
+pub(super) fn local_plain() -> bool {
+    !std::env::var("VICTORY_WATER_LOCAL_PLAIN").is_ok_and(|v| v.trim() == "0")
+}
+
+/// The class test at 0x6a0, `v_cmpx_eq_u32 exec, 0, v10` (the lanes whose tile has no local
+/// light take the plain list), becomes `v_cmpx_eq_u32 exec, v10, v10`: every lane does.
+pub(super) fn local_to_plain(native: &mut NativeProgram) -> Result<(), ShaderError> {
+    const AT: usize = 0x6a0;
+    const WAS: u32 = 0x7DA4_1480;
+    const NOW: u32 = 0x7DA4_150A;
+    if native.code.len() <= AT + 4 || u32::from_le_bytes(native.code[AT..AT + 4].try_into().unwrap()) != WAS {
+        return Err(ShaderError::Malformed("unexpected transmission tile program class test"));
+    }
+    native.code[AT..AT + 4].copy_from_slice(&NOW.to_le_bytes());
+    Ok(())
+}
+
 pub(super) fn rewrite(native: &mut NativeProgram) -> Result<(), ShaderError> {
     if native.stage != HwStage::Cs || !native.wave64 || native.code.len() != PROGRAM_BYTES {
         return Err(ShaderError::Malformed("unexpected transmission tile program"));
