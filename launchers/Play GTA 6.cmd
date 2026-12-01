@@ -33,9 +33,11 @@ cargo build --release --locked --bin victory > "%BLOG%" 2>&1 || (echo %C5%BUILD 
 popd
 set "EXE=%REPO%\target\release\victory.exe"
 
-rem Where the engine keeps the F1 menu's settings and its logs, its shader cache, and Julio's saves.
+rem Where the engine keeps the F1 menu's settings and its logs, and Julio's saves.
 set "VICTORY_HOME=%G%\julio-home"
-set "VICTORY_CACHE_DIR=%G%\tn-cache"
+rem Its own shader cache: the stock build's pipelines (tn-cache) are not this build's, and a cache
+rem shared with it made the game compile them while playing (0.2 fps, then a lost device, 11/30).
+set "VICTORY_CACHE_DIR=%G%\julio-cache"
 set "VICTORY_DATA_DIR=%G%\belobug-data"
 if not exist "%VICTORY_HOME%" mkdir "%VICTORY_HOME%"
 rem The first start: the F1 menu's choices from the Whiplash build, and a copy of the saves kept aside.
