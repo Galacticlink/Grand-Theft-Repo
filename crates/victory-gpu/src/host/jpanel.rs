@@ -398,7 +398,7 @@ fn more_lines(
         sorted.sort_by(|a, b| a.total_cmp(b));
         sorted.get((sorted.len() * 99 / 100).min(sorted.len().saturating_sub(1))).map_or(fps, |&m| 1e3 / f64::from(m).max(0.001))
     };
-    let [local, shared] = host.sample_video_memory();
+    let [local, shared] = super::jstats::video_memory(host);
     let (gpu_name, dedicated) = super::jstats::gpu_info(host);
     let all_tex = crate::resource::HOST_TEXTURES[1].load(Ordering::Relaxed);
     let filled_tex = crate::resource::KINDS[1].load(Ordering::Relaxed);

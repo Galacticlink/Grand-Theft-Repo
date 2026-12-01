@@ -163,3 +163,17 @@ fn busy_pct((pi, pt): (i64, i64), (ni, nt): (i64, i64)) -> f32 {
     let di = (ni - pi).clamp(0, span) as f32;
     ((1.0 - di / span as f32) * 100.0).clamp(0.0, 100.0)
 }
+
+/// The card's own memory and the PC's memory shared with it, as the adapter reports them
+/// (none where it cannot).
+pub(super) fn video_memory(host: &Host) -> [Option<windows::Win32::Graphics::Dxgi::DXGI_QUERY_VIDEO_MEMORY_INFO>; 2] {
+    use windows::Win32::Graphics::Dxgi::{
+        DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    };
+    let Some(adapter) = host.adapter.as_ref() else { return [None, None] };
+    [DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL].map(|group| {
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: a plain query that fills our structure.
+        unsafe { adapter.QueryVideoMemoryInfo(0, group, &mut info) }.ok().map(|()| info)
+    })
+}
