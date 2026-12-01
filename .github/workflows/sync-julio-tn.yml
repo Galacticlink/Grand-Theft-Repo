@@ -1,0 +1,63 @@
+# Julio's build (branch julio-tn) follows trustno1-coder/VIctory-NVIDIA by itself, once a day.
+# His newest main is merged into julio-tn on a runner; only if it merges cleanly, passes clippy
+# and the tests is it pushed, so Julio's launcher (which builds julio-tn) never gets a broken
+# day. A merge that conflicts is left out (julio-tn stays as it is) and the run says so.
+# Runs on GitHub's own machines: no Claude usage. Also startable by hand (Actions tab, Run workflow).
+name: Sync julio-tn with trustno1
+
+on:
+  schedule:
+    - cron: "17 11 * * *" # 3:17 AM Pacific
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-julio-tn
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: julio-tn
+          fetch-depth: 0
+      - name: Merge trustno1's newest main
+        id: merge
+        shell: bash
+        run: |
+          git config user.name "julio-tn sync"
+          git config user.email "julio-tn-sync@users.noreply.github.com"
+          git remote add trustno1 https://github.com/trustno1-coder/VIctory-NVIDIA.git
+          git fetch -q trustno1 main
+          if git merge-base --is-ancestor trustno1/main HEAD; then
+            echo "Nothing new from trustno1."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git merge --no-edit -m "Sync: trustno1's newest VIctory-NVIDIA (automatic)" trustno1/main; then
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort
+            echo "::warning::trustno1's changes conflict with Julio's: julio-tn stays as it is until they are merged by hand."
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.merge.outputs.go == 'yes'
+        run: rustup toolchain install
+      - if: steps.merge.outputs.go == 'yes'
+        uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        if: steps.merge.outputs.go == 'yes'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (a failing one gets one more try)
+        if: steps.merge.outputs.go == 'yes'
+        shell: bash
+        run: cargo test --workspace --locked || cargo test --workspace --locked
+      - name: Push
+        if: steps.merge.outputs.go == 'yes'
+        shell: bash
+        run: git push origin HEAD:julio-tn
