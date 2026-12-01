@@ -101,6 +101,12 @@ pub fn settings_pad_mode() -> SettingsPadMode {
 /// The F1 settings menu is shown (`host/menu.rs`): the title gets no keyboard meanwhile
 /// (read by the input module).
 pub static SETTINGS_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The mod menu is shown (`host/leila.rs`, F2): the title gets no keyboard meanwhile.
+pub static LEILA_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether one of the menus drawn over the game is shown (the title gets no keyboard then).
+pub fn menu_open() -> bool {
+    SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed) || LEILA_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed)
+}
 /// Counts the times F1's KEY BINDINGS wrote the mouse and keyboard bindings file: the input
 /// module reads the file again when it changes.
 pub static MNK_BINDINGS_CHANGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -247,6 +253,9 @@ mod texback;
 
 #[cfg(windows)]
 pub use host::on_failure;
+/// The mod menu: what the engine lends it.
+#[cfg(windows)]
+pub use host::leila::{Actions as LeilaActions, Ask as LeilaAsk, Status as LeilaStatus, provide as provide_leila_actions};
 pub use host::log_defrag_counters;
 
 /// Drops spare D3D12 upload scratch buffers to reclaim Windows committed memory.

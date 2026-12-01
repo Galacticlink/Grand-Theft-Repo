@@ -7403,9 +7403,15 @@ mod lazy;
 #[cfg(test)]
 mod membench;
 pub(crate) mod gaps;
+#[allow(dead_code)] // (trustno1's F1 menu: Julio's, `jmenu`, is drawn in its place.)
 mod menu;
 pub use menu::{settings_pad_capture, settings_pad_key};
+#[allow(dead_code)] // (trustno1's F3 panel: Julio's, `jpanel`, is drawn in its place.)
 mod panel;
+mod jmenu;
+mod jpanel;
+mod jstats;
+pub(crate) mod leila;
 pub(crate) mod place;
 mod pacing;
 mod recycle;
@@ -15851,13 +15857,13 @@ struct Presenter {
     /// Draws a single packed-float plane into the FP16 swap chain
     /// (R11G11B10_FLOAT, R9G9B9E5); made at the first such present.
     single: Option<crate::compose::Composer>,
-    /// The numbers panel (F3), in every build.
-    panel: panel::Panel,
+    /// Julio's F3 stats panel, his F1 menu (his build's look) and the F2 mod menu (Leila's).
+    jpanel: jpanel::Panel,
+    jmenu: jmenu::Menu,
+    leila: leila::Leila,
     /// What the card does for frame generation, for the first seconds.
     notice: panel::Notice,
     advisor: panel::Advisor,
-    /// The F1 settings menu.
-    menu: menu::Menu,
     /// The swap chain lets a frame be shown at once ([`tearing`]): its flags, kept for
     /// ResizeBuffers, which may not change them.
     tearing: bool,
@@ -16690,13 +16696,19 @@ impl Meter {
             // SAFETY: a window handle and a buffer of that length.
             let n = unsafe { InternalGetWindowText(hwnd, &mut buffer) };
             buffer.truncate(n.max(0) as usize);
+            // Julio: the title's own caption ("Americas") reads GTRepo.
+            // `VICTORY_CAPTION=<text>` names another; `=title` keeps the title's.
+            let caption = std::env::var("VICTORY_CAPTION").unwrap_or_else(|_| "GTRepo".to_owned());
+            if caption != "title" {
+                buffer = caption.encode_utf16().collect();
+            }
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
         // With frame generation showing more frames than are rendered, both rates.
         let text = match crate::streamline::shown_per_frame() {
-            1 => format!(" | VIctory-NVIDIA {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
-            per => format!(" | VIctory-NVIDIA {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
+            1 => format!(" | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
+            per => format!(" | {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
         };
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
@@ -16710,12 +16722,29 @@ impl Meter {
             let _ = std::thread::Builder::new()
                 .name("victory-caption".into())
                 .spawn(|| {
+                    let mut iconed = 0usize;
                     loop {
                         let next = PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
                         match next {
                             // SAFETY: a window handle and a NUL-terminated text.
                             Some((hwnd, text)) => unsafe {
                                 let _ = SetWindowTextW(HWND(hwnd as *mut _), PCWSTR(text.as_ptr()));
+                                // Julio's icon (`VICTORY_WINDOW_ICON`), given to the title's
+                                // window once, posted, so nothing waits for its thread.
+                                if hwnd != iconed {
+                                    iconed = hwnd;
+                                    for (which, size) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+                                        let icon = window_icon(GetSystemMetrics(size));
+                                        if !icon.is_invalid() {
+                                            let _ = PostMessageW(
+                                                Some(HWND(hwnd as *mut _)),
+                                                WM_SETICON,
+                                                WPARAM(which as usize),
+                                                LPARAM(icon.0 as isize),
+                                            );
+                                        }
+                                    }
+                                }
                             },
                             None => std::thread::sleep(std::time::Duration::from_millis(100)),
                         }
@@ -17101,10 +17130,11 @@ impl Host {
             };
             #[cfg(test)]
             present_seen::read(&self.device, list, &back);
-            p.panel.draw(self, copy, &back, (width, height), format);
+            p.jpanel.draw(self, copy, &back, (width, height), format);
             p.notice.draw(self, copy, &back, (width, height), format);
             p.advisor.draw(self, copy, &back, (width, height), format, p.notice.showing());
-            p.menu.draw(self, copy, &back, (width, height), format);
+            p.jmenu.draw(self, copy, &back, (width, height), format);
+            p.leila.draw(self, copy, &back, (width, height), format);
             #[cfg(not(feature = "diagnostics"))]
             let _ = frame;
             if composed {
@@ -17216,9 +17246,10 @@ impl Host {
             crate::streamline::present_ends(presenting);
             crate::streamline::fsr::presented(&p.swap_chain, frame);
             showing.next("the frame meter");
-            p.panel.frame(p.meter.line_due());
+            p.jpanel.frame(p.meter.line_due());
             p.advisor.frame();
-            p.menu.frame();
+            p.jmenu.frame();
+            p.leila.frame();
             p.meter.frame(p.hwnd, shown.0, retry);
             showing.end();
             #[cfg(feature = "diagnostics")]
@@ -17390,10 +17421,11 @@ impl Host {
                 meter: Meter::new(),
                 composer: None,
                 single: None,
-                panel: panel::Panel::new(),
+                jpanel: jpanel::Panel::new(),
+                jmenu: jmenu::Menu::new(),
+                leila: leila::Leila::new(),
                 notice: panel::Notice::new(),
                 advisor: panel::Advisor::new(),
-                menu: menu::Menu::new(),
                 tearing,
                 presents_tearing: tearing,
                 present_refused: false,
@@ -20640,3 +20672,15 @@ void main(uint3 tid : SV_DispatchThreadID) {
     }
 }
 
+/// The window's icon from an .ico file on this PC (`VICTORY_WINDOW_ICON`;
+/// unset or unreadable: none, Windows' default), `size` pixels square.
+fn window_icon(size: i32) -> HICON {
+    let Some(path) = std::env::var_os("VICTORY_WINDOW_ICON").filter(|p| !p.is_empty()) else {
+        return HICON::default();
+    };
+    let wide: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(path.as_os_str()).chain([0]).collect();
+    // SAFETY: a NUL-terminated path; the icon is kept for the run.
+    unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE) }
+        .map(|h| HICON(h.0))
+        .unwrap_or_default()
+}

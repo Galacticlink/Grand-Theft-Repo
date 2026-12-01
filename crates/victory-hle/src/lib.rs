@@ -57,6 +57,9 @@ pub use victory_gpu::dxr;
 /// DLSS and frame generation (`VICTORY_DLSS`, `VICTORY_FRAMEGEN`).
 #[cfg(windows)]
 pub use victory_gpu::streamline;
+/// The mod menu: what the engine lends it.
+#[cfg(windows)]
+pub use victory_gpu::{LeilaActions, LeilaAsk, LeilaStatus, provide_leila_actions};
 pub use victory_gpu::save_share;
 /// Lines the start adds to the notice at the top of the picture.
 #[cfg(windows)]

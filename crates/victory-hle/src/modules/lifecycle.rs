@@ -428,6 +428,56 @@ fn is_alt_enter(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
     }
 }
 
+/// `VICTORY_WINDOW_MAXIMIZED=1` (the launcher's default): the title's window
+/// starts maximized (not with `VICTORY_FULLSCREEN`). Again two seconds later
+/// if the title showed it in its own size meanwhile; after that the player's
+/// choice stands.
+fn maximized(hwnd: HWND) {
+    if !enabled("VICTORY_WINDOW_MAXIMIZED") || enabled("VICTORY_FULLSCREEN") {
+        return;
+    }
+    // SAFETY: this thread owns the newly created top-level window.
+    unsafe { wm::ShowWindow(hwnd, wm::SW_MAXIMIZE) };
+    let at = hwnd as usize;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        let hwnd = at as HWND;
+        // SAFETY: a window handle; the calls fail harmlessly if it is gone.
+        unsafe {
+            if wm::IsWindow(hwnd) != 0 && wm::IsZoomed(hwnd) == 0 && wm::IsIconic(hwnd) == 0 {
+                wm::ShowWindowAsync(hwnd, wm::SW_MAXIMIZE);
+            }
+        }
+    });
+}
+
+/// Julio (11/29): the window's title bar black with pink letters (Windows
+/// 11; earlier Windows leave it as it is). `VICTORY_TITLE_BAR=0`: Windows'
+/// own colours.
+fn title_bar(hwnd: HWND) {
+    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+    if std::env::var_os("VICTORY_TITLE_BAR").is_some_and(|v| v == "0") {
+        return;
+    }
+    // DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR.
+    const DARK: u32 = 20;
+    const BORDER: u32 = 34;
+    const CAPTION: u32 = 35;
+    const TEXT: u32 = 36;
+    // COLORREF is 0x00BBGGRR: black, and hot pink (255, 105, 180).
+    const BLACK: u32 = 0x0000_0000;
+    const PINK: u32 = 0x00B4_69FF;
+    let set = |attribute: u32, value: u32| {
+        // SAFETY: a window of ours and a 4-byte value; an attribute this
+        // Windows does not know is refused and nothing changes.
+        unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) };
+    };
+    set(DARK, 1);
+    set(CAPTION, BLACK);
+    set(TEXT, PINK);
+    set(BORDER, PINK);
+}
+
 fn english_input() {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
     if !enabled("VICTORY_IME_ENGLISH") {
@@ -727,6 +777,8 @@ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
         if wm::GetParent(hwnd).is_null() && !offscreen() {
             fullscreen(hwnd, orig_w, orig_h);
+            maximized(hwnd);
+            title_bar(hwnd);
             english_input();
             super::icon::start(hwnd);
             super::theme::apply(hwnd);

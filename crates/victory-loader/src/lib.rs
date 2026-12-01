@@ -32,6 +32,7 @@ pub mod descriptor_sites;
 #[cfg(windows)]
 pub mod heap_sites;
 pub mod frame_rate;
+pub mod leila_actions;
 pub mod prepare;
 #[cfg(any(windows, test))]
 pub(crate) mod publish;

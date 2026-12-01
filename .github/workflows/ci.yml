@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, julio-wl, wl-try]
+    branches: [main, julio-wl, wl-try, julio-tn]
 
 permissions:
   contents: read
