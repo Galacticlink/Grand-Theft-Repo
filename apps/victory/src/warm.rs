@@ -206,6 +206,9 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
     );
     let total = all.len();
     let state = Mutex::new((Vec::<f64>::new(), 0usize, 0usize));
+    // Julio's build: a coloured bar on the console while the pipelines are made.
+    #[cfg(windows)]
+    let bar = Mutex::new(crate::progress::Bar::new("Making shader pipelines", total));
     let done_out = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&done_file)?);
     // (Read back by the runs: these are made beside the others, not before.)
     let made = Mutex::new(Vec::<usize>::new());
@@ -236,6 +239,9 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
                                 state.0.push(ms);
                                 state.1 += usize::from(!there);
                                 let count = state.0.len();
+                                #[cfg(windows)]
+                                lock(&bar).set(count + state.2);
+                                #[cfg(not(windows))]
                                 if count.is_multiple_of(1000) {
                                     println!("{count} of {}, {:.0} s", total, began.elapsed().as_secs_f64());
                                 }
@@ -284,6 +290,8 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
         }
         println!("{} pipelines were not made (their processes ended early); making them again, round {} of {ROUNDS}", todo.len(), round + 1);
     }
+    #[cfg(windows)]
+    bar.into_inner().unwrap_or_else(|e| e.into_inner()).finish();
     let (mut times, refused, crashed) = state.into_inner().unwrap_or_else(|e| e.into_inner());
     times.sort_by(f64::total_cmp);
     let at = |q: f64| times.get((times.len() as f64 * q) as usize).copied().unwrap_or(0.0);

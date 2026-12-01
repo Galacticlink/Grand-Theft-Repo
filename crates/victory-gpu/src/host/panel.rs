@@ -346,11 +346,27 @@ fn render_notice(lines: &[String], kind: Kind, pct: u32, format: DXGI_FORMAT, pi
 
     let mut y = (bar_h + s(9, pct)) as i32;
     for (idx, line) in lines.iter().enumerate() {
-        let col = if idx == 0 { theme::CYAN } else { theme::TEXT };
+        let col = if idx == 0 { theme::CYAN } else { notice_colour(line) };
         c.text(pad_x, y, line, "Consolas", fh, idx == 0, col, shadow);
         y += step;
     }
     c.pack(format, pitch)
+}
+
+/// Julio's build: a notice line's colour by what it says: mint for what runs, coral for what
+/// does not, amber for the first start's warm-up, the plain text colour otherwise.
+fn notice_colour(line: &str) -> Rgb {
+    let upper = line.to_ascii_uppercase();
+    let has = |w: &str| upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|x| x == w);
+    if has("FIRST") || has("WARM") || has("PRELOAD") || has("PRELOADING") || has("RESTARTS") {
+        theme::AMBER
+    } else if has("NOT") || has("OFF") || has("NO") || has("MISSING") || has("FAILED") || has("UNAVAILABLE") || has("NEEDS") {
+        theme::CORAL
+    } else if has("ON") || has("SUPPORTED") || has("READY") || has("RUNS") || has("RUNNING") {
+        theme::MINT
+    } else {
+        theme::TEXT
+    }
 }
 
 fn render_advisor(lines: &[String], pct: u32, format: DXGI_FORMAT, pitch: usize) -> Option<(Vec<u8>, u32)> {

@@ -16710,6 +16710,13 @@ impl Meter {
             1 => format!(" | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
             per => format!(" | {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
         };
+        // Julio's build: the machine's figures after the frame's, as his earlier build's bar had
+        // them (`VICTORY_CAPTION_STATS=0`: the frame's alone).
+        let text = if std::env::var_os("VICTORY_CAPTION_STATS").is_some_and(|v| v == "0") {
+            text
+        } else {
+            format!("{text}{}", caption_stats())
+        };
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
@@ -20683,4 +20690,22 @@ fn window_icon(size: i32) -> HICON {
     unsafe { LoadImageW(None, PCWSTR(wide.as_ptr()), IMAGE_ICON, size, size, LR_LOADFROMFILE) }
         .map(|h| HICON(h.0))
         .unwrap_or_default()
+}
+
+/// The processor's load, this process's private memory and the card's memory in use of its
+/// budget, for the title bar (" | cpu 34% | ram 30123 MB private | VRAM 11.5 of 14.1 GB").
+fn caption_stats() -> String {
+    static CPU: Mutex<Option<jstats::CpuMeter>> = Mutex::new(None);
+    let cpu = {
+        let mut cpu = CPU.lock().unwrap_or_else(|e| e.into_inner());
+        let cpu = cpu.get_or_insert_with(jstats::CpuMeter::default);
+        cpu.sample();
+        cpu.total_pct
+    };
+    let ram = jstats::process_private_bytes() >> 20;
+    let vram = host()
+        .and_then(|host| jstats::video_memory(host)[0])
+        .map(|v| format!(" | VRAM {:.1} of {:.1} GB", v.CurrentUsage as f64 / 1e9, v.Budget as f64 / 1e9))
+        .unwrap_or_default();
+    format!(" | cpu {cpu:.0}% | ram {ram} MB private{vram}")
 }
